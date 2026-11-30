@@ -1,9 +1,24 @@
 """Shared helpers for chart render tests: `helm template`, then look objects up."""
 import json
+import os
 import subprocess
 import sys
 
 import yaml
+
+# The otterscale chart, its default release and namespace, and the values it
+# does not render without.
+OTTERSCALE_CHART = os.path.join(os.path.dirname(__file__), "..", "otterscale")
+OTTERSCALE_RELEASE = "otterscale"
+OTTERSCALE_NAMESPACE = "otterscale-system"
+OTTERSCALE_REQUIRED = [
+    "--set", "externalURL=https://otterscale.example.com",
+    "--set", "harbor.externalURL=https://harbor.example.com",
+    "--set", "tunnel.externalURL=https://192.0.2.1:30300",
+]
+# The Keycloak clients the otterscale chart seeds, by their default client IDs.
+OTTERSCALE_DASHBOARD_CLIENT = "otterscale-dashboard"
+OTTERSCALE_HARBOR_CLIENT = "otterscale-harbor"
 
 
 def template(release, chart, namespace, *extra):
@@ -19,6 +34,11 @@ def render(release, chart, namespace, *extra):
     if r.returncode != 0:
         sys.exit(f"helm template {chart} failed:\n{r.stderr}")
     return [d for d in yaml.safe_load_all(r.stdout) if d]
+
+
+def render_otterscale(*extra):
+    """The otterscale chart as OTTERSCALE_RELEASE in OTTERSCALE_NAMESPACE."""
+    return render(OTTERSCALE_RELEASE, OTTERSCALE_CHART, OTTERSCALE_NAMESPACE, *OTTERSCALE_REQUIRED, *extra)
 
 
 def find(docs, kind, name):

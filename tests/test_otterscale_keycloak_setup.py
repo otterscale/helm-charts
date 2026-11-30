@@ -7,27 +7,17 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from render import container, find, keycloak_client, keycloak_realm, render, run  # noqa: E402
+from render import (  # noqa: E402
+    container, find, keycloak_client, keycloak_realm, render, render_otterscale, run,
+    OTTERSCALE_CHART as CHART, OTTERSCALE_DASHBOARD_CLIENT as DASHBOARD, OTTERSCALE_HARBOR_CLIENT as HARBOR,
+    OTTERSCALE_NAMESPACE as NS, OTTERSCALE_RELEASE as RELEASE, OTTERSCALE_REQUIRED as REQUIRED,
+)
 
-CHART = os.path.join(os.path.dirname(__file__), "..", "otterscale")
-RELEASE = "otterscale"
-NS = "otterscale-system"
-REQUIRED = [
-    "--set", "externalURL=https://otterscale.example.com",
-    "--set", "harbor.externalURL=https://harbor.example.com",
-    "--set", "tunnel.externalURL=https://192.0.2.1:30300",
-]
 KEYCLOAK_SETUP = f"{RELEASE}-keycloak-setup"
-DASHBOARD = "otterscale-dashboard"
-HARBOR = "otterscale-harbor"
-
-
-def keycloak_setup_docs(*extra):
-    return render(RELEASE, CHART, NS, *REQUIRED, *extra)
 
 
 def check_job_runs_on_install_and_upgrade():
-    job = find(keycloak_setup_docs(), "Job", KEYCLOAK_SETUP)
+    job = find(render_otterscale(), "Job", KEYCLOAK_SETUP)
     hooks = job["metadata"]["annotations"]["helm.sh/hook"].split(",")
     assert sorted(hooks) == ["post-install", "post-upgrade"], hooks
 
@@ -56,16 +46,16 @@ def keycloak_setup_absent(docs):
 
 
 def check_switch_turns_the_job_off():
-    assert keycloak_setup_absent(keycloak_setup_docs("--set", "keycloakSetup.enabled=false"))
+    assert keycloak_setup_absent(render_otterscale("--set", "keycloakSetup.enabled=false"))
 
 
 def check_no_job_without_keycloak():
-    assert keycloak_setup_absent(keycloak_setup_docs("--set", "keycloak.enabled=false"))
+    assert keycloak_setup_absent(render_otterscale("--set", "keycloak.enabled=false"))
 
 
 def check_plan_is_the_realm_settings():
     # The same settings a new realm gets, taken from the realm the chart seeds.
-    d = keycloak_setup_docs()
+    d = render_otterscale()
     plan = keycloak_setup_plan(d)
     assert [s[:3] for s in plan] == [
         ("mapper", DASHBOARD, "roles-mapper"),
@@ -82,17 +72,17 @@ def check_plan_is_the_realm_settings():
 
 
 def check_plan_follows_the_admin_group():
-    plan = keycloak_setup_plan(keycloak_setup_docs("--set", "harborOIDC.adminGroup=registry-admins"))
+    plan = keycloak_setup_plan(render_otterscale("--set", "harborOIDC.adminGroup=registry-admins"))
     assert plan[-1] == ("group-role", "registry-admins", DASHBOARD, "registry-admins"), plan
 
 
 def check_plan_without_harbor_is_the_roles_claim_only():
-    plan = keycloak_setup_plan(keycloak_setup_docs("--set", "harbor.enabled=false"))
+    plan = keycloak_setup_plan(render_otterscale("--set", "harbor.enabled=false"))
     assert [s[:3] for s in plan] == [("mapper", DASHBOARD, "roles-mapper")], plan
 
 
 def check_job_uses_keycloaks_image_service_and_admin():
-    d = keycloak_setup_docs("--set", "keycloak.image.tag=26.8.2")
+    d = render_otterscale("--set", "keycloak.image.tag=26.8.2")
     pod = find(d, "Job", KEYCLOAK_SETUP)["spec"]["template"]["spec"]
     c = container(pod, "keycloak-setup")
     keycloak = container(find(d, "StatefulSet", f"{RELEASE}-keycloak")["spec"]["template"]["spec"], "keycloak")

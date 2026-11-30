@@ -11,18 +11,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from render import find, keycloak_client, keycloak_realm, render, run, template  # noqa: E402
+from render import (  # noqa: E402
+    find, keycloak_client, keycloak_realm, render_otterscale, run, template,
+    OTTERSCALE_CHART as CHART, OTTERSCALE_DASHBOARD_CLIENT as DASHBOARD, OTTERSCALE_HARBOR_CLIENT as HARBOR,
+    OTTERSCALE_NAMESPACE as NS, OTTERSCALE_RELEASE as RELEASE, OTTERSCALE_REQUIRED as REQUIRED,
+)
 
-CHART = os.path.join(os.path.dirname(__file__), "..", "otterscale")
-RELEASE = "otterscale"
-NS = "otterscale-system"
-REQUIRED = [
-    "--set", "externalURL=https://otterscale.example.com",
-    "--set", "harbor.externalURL=https://harbor.example.com",
-    "--set", "tunnel.externalURL=https://192.0.2.1:30300",
-]
-DASHBOARD = "otterscale-dashboard"
-HARBOR = "otterscale-harbor"
 ROLES_CLAIM = "harbor_roles"
 CLIENT_ROLE_MAPPER = "oidc-usermodel-client-role-mapper"
 # Harbor's own Secret values: on an upgrade its chart reads them back from the
@@ -33,10 +27,6 @@ KEYCLOAK_ROLES_HARBOR_SECRETS = [
     "--set", "harbor.core.xsrfKey=0123456789abcdef0123456789abcdef",
     "--set", "harbor.jobservice.secret=0123456789abcdef",
 ]
-
-
-def keycloak_roles_docs(*extra):
-    return render(RELEASE, CHART, NS, *REQUIRED, *extra)
 
 
 def keycloak_roles_realm(docs):
@@ -65,7 +55,7 @@ def check_roles_claim_takes_dashboard_roles_only():
     # and another client's "admin" passed the server's platform admin check.
     for extra, dashboard in (([], DASHBOARD), (["--set", "keycloakRealm.clients.dashboard.id=hub"], "hub"),
                              (["--set", "harbor.enabled=false"], DASHBOARD)):
-        realm = keycloak_roles_realm(keycloak_roles_docs(*extra))
+        realm = keycloak_roles_realm(render_otterscale(*extra))
         mappers = keycloak_roles_mappers(keycloak_client(realm, dashboard), f"resource_access.{dashboard}.roles")
         assert len(mappers) == 1, (extra, mappers)
         assert mappers[0]["protocolMapper"] == CLIENT_ROLE_MAPPER, mappers[0]
@@ -76,7 +66,7 @@ def check_harbor_roles_claim():
     # Harbor reads groups from one top-level claim, and from different tokens
     # by entry point: the dashboard's access token when the dashboard calls it,
     # its own ID token and userinfo when the user logs in to it directly.
-    realm = keycloak_roles_realm(keycloak_roles_docs())
+    realm = keycloak_roles_realm(render_otterscale())
     want = {
         DASHBOARD: {"id.token.claim": "false", "access.token.claim": "true", "userinfo.token.claim": "false"},
         HARBOR: {"id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true"},
@@ -95,7 +85,7 @@ def check_harbor_roles_claim():
 def check_dashboard_token_has_no_keycloak_groups():
     # The server turns a token's groups into cluster groups: a Keycloak group
     # named "admin" would become a platform admin.
-    client = keycloak_client(keycloak_roles_realm(keycloak_roles_docs()), DASHBOARD)
+    client = keycloak_client(keycloak_roles_realm(render_otterscale()), DASHBOARD)
     kinds = [m["protocolMapper"] for m in client["protocolMappers"]]
     assert "oidc-group-membership-mapper" not in kinds, kinds
     assert not keycloak_roles_mappers(client, "groups"), client["protocolMappers"]
@@ -103,7 +93,7 @@ def check_dashboard_token_has_no_keycloak_groups():
 
 def check_harbor_admin_client_role():
     for extra, group in (([], "harbor_admin"), (["--set", "harborOIDC.adminGroup=registry-admins"], "registry-admins")):
-        d = keycloak_roles_docs(*extra)
+        d = render_otterscale(*extra)
         realm = keycloak_roles_realm(d)
         roles = [r["name"] for r in realm["roles"]["client"][DASHBOARD]]
         assert sorted(roles) == sorted(["admin", group]), (extra, roles)
@@ -126,7 +116,7 @@ def check_admin_group_is_not_admin():
 
 
 def check_harbor_reads_harbor_roles():
-    d = keycloak_roles_docs()
+    d = render_otterscale()
     config = keycloak_roles_harbor_config(d)
     assert config["oidc_groups_claim"] == ROLES_CLAIM, config
     assert config["oidc_client_id"] == HARBOR, config
@@ -144,7 +134,7 @@ def check_harbor_core_restarts_on_every_render():
     # side effect is gone: add a restart of harbor-core on upgrade before
     # relying on chart upgrades to apply new OIDC settings.
     def templates(*extra):
-        return [find(keycloak_roles_docs(*KEYCLOAK_ROLES_HARBOR_SECRETS, *extra), "Deployment",
+        return [find(render_otterscale(*KEYCLOAK_ROLES_HARBOR_SECRETS, *extra), "Deployment",
                      f"{RELEASE}-harbor-core")["spec"]["template"] for _ in range(2)]
 
     first, second = templates()
@@ -156,7 +146,7 @@ def check_harbor_core_restarts_on_every_render():
 
 
 def check_without_harbor():
-    d = keycloak_roles_docs("--set", "harbor.enabled=false")
+    d = render_otterscale("--set", "harbor.enabled=false")
     realm = keycloak_roles_realm(d)
     text = json.dumps(realm)
     assert ROLES_CLAIM not in text, "harbor_roles without Harbor"
