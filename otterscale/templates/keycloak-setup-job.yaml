@@ -1,0 +1,133 @@
+{{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled }}
+{{- /*
+The settings the Job brings an existing realm to, taken from the realm this
+chart seeds a new Keycloak with, so the two cannot drift apart: every client
+role mapper (the roles claim and harbor_roles), and every client role each
+group holds (Harbor's admin role on its admin group). What the realm leaves
+out, such as Harbor's mappers without Harbor, the Job leaves out too.
+*/ -}}
+{{- $realm := include "otterscale.keycloak.realm" . | fromJson }}
+{{- $name := printf "%s-setup" (include "otterscale.keycloak.fullname" .) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otterscale.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak-setup
+data:
+  setup.sh: |
+    {{- .Files.Get "files/keycloak-setup.sh" | nindent 4 }}
+  plan.tsv: |
+    {{- range $client := $realm.clients }}
+    {{- range $m := $client.protocolMappers }}
+    {{- if eq $m.protocolMapper "oidc-usermodel-client-role-mapper" }}
+    {{- $fields := list "mapper" $client.clientId $m.name $m.protocol $m.protocolMapper }}
+    {{- range $k, $v := $m.config }}
+    {{- $fields = append $fields (printf "%s=%s" $k $v) }}
+    {{- end }}
+    {{ join "\t" $fields }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- range $group := $realm.groups | default list }}
+    {{- range $client, $roles := $group.clientRoles }}
+    {{- range $role := $roles }}
+    {{ join "\t" (list "group-role" $group.name $client $role) }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otterscale.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak-setup
+  annotations:
+    # Helm waits for the Job and fails the install or upgrade when it fails.
+    # The Job stays until the next run, so its log shows what it changed.
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  # A backstop only: the script gives up waiting for Keycloak by itself.
+  activeDeadlineSeconds: {{ add .Values.keycloakSetup.waitSeconds 300 }}
+  template:
+    metadata:
+      labels:
+        {{- include "otterscale.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: keycloak-setup
+    spec:
+      restartPolicy: Never
+      {{- with .Values.keycloak.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keycloak-setup
+          # Keycloak's own image, for kcadm.sh: no other image to ship.
+          {{- with .Values.keycloak.image }}
+          image: "{{ .repository }}{{ if .digest }}@{{ .digest }}{{ else }}:{{ .tag }}{{ end }}"
+          imagePullPolicy: {{ .pullPolicy }}
+          {{- end }}
+          command: ["/bin/bash", "/etc/keycloak-setup/setup.sh"]
+          env:
+            - name: KEYCLOAK_URL
+              value: {{ printf "http://%s-http:%v%s" (include "otterscale.keycloak.fullname" .) .Values.keycloak.service.httpPort (include "otterscale.keycloak.relativePath" .) | quote }}
+            - name: KEYCLOAK_REALM
+              value: {{ $realm.realm | quote }}
+            # Keycloak's own admin credentials, from where Keycloak reads them.
+            - name: KEYCLOAK_ADMIN_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "otterscale.keycloak.envConfigMapName" . }}
+                  key: KC_BOOTSTRAP_ADMIN_USERNAME
+            # kcadm.sh reads the password from KC_CLI_PASSWORD, so it is never
+            # an argument that the pod's process list shows.
+            - name: KC_CLI_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "otterscale.keycloak.adminSecretName" . }}
+                  key: KC_BOOTSTRAP_ADMIN_PASSWORD
+            - name: KEYCLOAK_ADMIN_SECRET
+              value: {{ include "otterscale.keycloak.adminSecretName" . | quote }}
+            - name: KEYCLOAK_WAIT_SECONDS
+              value: {{ .Values.keycloakSetup.waitSeconds | quote }}
+            - name: KEYCLOAK_SETUP_PLAN
+              value: /etc/keycloak-setup/plan.tsv
+            # Helm reports only that the Job failed; the reason is in its log.
+            - name: KEYCLOAK_SETUP_LOG_COMMAND
+              value: {{ printf "kubectl -n %s logs job/%s" .Release.Namespace $name | quote }}
+          # The last lines of the log become the pod's termination message.
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          {{- with .Values.keycloakSetup.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: setup
+              mountPath: /etc/keycloak-setup
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: setup
+          configMap:
+            name: {{ $name }}
+        - name: tmp
+          emptyDir: {}
+{{- end }}
