@@ -2,7 +2,9 @@
 dashboard client's roles are the only authorization names: the roles claim the
 server reads holds only that client's roles, and Harbor reads the same roles
 from a top-level harbor_roles claim, its admins being the holders of a client
-role named after harborOIDC.adminGroup."""
+role named after harborOIDC.adminGroup. Harbor reads those settings only at
+startup, so these tests also pin the side effect of Harbor's chart that makes
+every chart upgrade restart harbor-core."""
 import json
 import os
 import sys
@@ -23,6 +25,14 @@ DASHBOARD = "otterscale-dashboard"
 HARBOR = "otterscale-harbor"
 ROLES_CLAIM = "harbor_roles"
 CLIENT_ROLE_MAPPER = "oidc-usermodel-client-role-mapper"
+# Harbor's own Secret values: on an upgrade its chart reads them back from the
+# cluster with lookup, and under helm template, which has no cluster to look
+# in, it generates them afresh. Pinning them stands in for that upgrade.
+KEYCLOAK_ROLES_HARBOR_SECRETS = [
+    "--set", "harbor.core.secret=0123456789abcdef",
+    "--set", "harbor.core.xsrfKey=0123456789abcdef0123456789abcdef",
+    "--set", "harbor.jobservice.secret=0123456789abcdef",
+]
 
 
 def keycloak_roles_docs(*extra):
@@ -130,6 +140,28 @@ def check_harbor_reads_harbor_roles():
     keycloak_roles_client(keycloak_roles_realm(d), HARBOR)
 
 
+def check_harbor_core_restarts_on_every_render():
+    # Harbor reads its OIDC settings (CONFIG_OVERWRITE_JSON) only at startup,
+    # and nothing in this chart restarts harbor-core when they change: Harbor's
+    # chart writes the pod annotations through toYaml, so a checksum of that
+    # Secret cannot go in. An upgrade reaches harbor-core only because Harbor's
+    # chart 1.19.4 generates a new token certificate (genCA) into its core
+    # Secret on every render while core.secretName and core.tokenKey are unset,
+    # which changes the pod template's checksum/secret. When this fails, that
+    # side effect is gone: add a restart of harbor-core on upgrade before
+    # relying on chart upgrades to apply new OIDC settings.
+    def templates(*extra):
+        return [find(keycloak_roles_docs(*KEYCLOAK_ROLES_HARBOR_SECRETS, *extra), "Deployment",
+                     f"{RELEASE}-harbor-core")["spec"]["template"] for _ in range(2)]
+
+    first, second = templates()
+    assert first != second, "harbor-core's pod template is the same across two renders"
+    # The control: with the token certificate pinned too, nothing else differs,
+    # so the difference above is that certificate.
+    first, second = templates("--set", "harbor.core.tokenKey=k", "--set", "harbor.core.tokenCert=c")
+    assert first == second, "harbor-core's pod template differs for a reason other than the token certificate"
+
+
 def check_without_harbor():
     d = keycloak_roles_docs("--set", "harbor.enabled=false")
     realm = keycloak_roles_realm(d)
@@ -145,4 +177,4 @@ def check_without_harbor():
 if __name__ == "__main__":
     run([check_roles_claim_takes_dashboard_roles_only, check_harbor_roles_claim,
          check_dashboard_token_has_no_keycloak_groups, check_harbor_admin_client_role, check_admin_group_is_not_admin,
-         check_harbor_reads_harbor_roles, check_without_harbor])
+         check_harbor_reads_harbor_roles, check_harbor_core_restarts_on_every_render, check_without_harbor])
