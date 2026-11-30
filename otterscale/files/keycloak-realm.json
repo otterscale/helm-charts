@@ -75,9 +75,29 @@
             "lightweight.claim": "false",
             "access.token.claim": "true",
             "claim.name": "resource_access.{{ .Values.keycloakRealm.clients.dashboard.id }}.roles",
+            "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
             "jsonType.label": "String"
           }
         }
+        {{- if .Values.harbor.enabled }},
+        {
+          "name": "harbor-roles-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "introspection.token.claim": "true",
+            "multivalued": "true",
+            "userinfo.token.claim": "false",
+            "id.token.claim": "false",
+            "lightweight.claim": "false",
+            "access.token.claim": "true",
+            "claim.name": "{{ include "otterscale.harbor.rolesClaim" . }}",
+            "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
+            "jsonType.label": "String"
+          }
+        }
+        {{- end }}
       ]
     }
     {{- if .Values.harbor.enabled }},
@@ -116,6 +136,23 @@
             "claim.name": "groups",
             "userinfo.token.claim": "true"
           }
+        },
+        {
+          "name": "harbor-roles-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "introspection.token.claim": "true",
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "lightweight.claim": "false",
+            "access.token.claim": "true",
+            "claim.name": "{{ include "otterscale.harbor.rolesClaim" . }}",
+            "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
+            "jsonType.label": "String"
+          }
         }
       ]
     }
@@ -130,6 +167,14 @@
           "clientRole": true,
           "attributes": {}
         }
+        {{- if .Values.harbor.enabled }},
+        {
+          "name": "{{ .Values.harborOIDC.adminGroup }}",
+          "composite": false,
+          "clientRole": true,
+          "attributes": {}
+        }
+        {{- end }}
       ]
     }
   },
@@ -164,7 +209,10 @@
   "groups": [
     {
       "name": "{{ .Values.harborOIDC.adminGroup }}",
-      "path": "/{{ .Values.harborOIDC.adminGroup }}"
+      "path": "/{{ .Values.harborOIDC.adminGroup }}",
+      "clientRoles": {
+        "{{ .Values.keycloakRealm.clients.dashboard.id }}": ["{{ .Values.harborOIDC.adminGroup }}"]
+      }
     }
   ],
   {{- end }}

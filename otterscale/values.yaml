@@ -149,8 +149,13 @@ harborOIDC:
   enabled: true
   scope: "openid,profile,email"
   autoOnboard: true
-  groupsClaim: "groups"
-  adminGroup: "harbor_admin" # members become Harbor admins
+  # Harbor reads its groups from the claim otterscale.harbor.rolesClaim names
+  # (templates/_helpers.tpl): the dashboard client's roles, the same names the
+  # server authorizes. A groupsClaim set here is ignored.
+  # Both a Keycloak group and a dashboard client role assigned to it; holders
+  # of the role become Harbor admins. Not "admin": that dashboard client role
+  # already makes its holders platform admins.
+  adminGroup: "harbor_admin"
   # INTERNAL WIRING: must match harbor.core.extraEnvVars.
   configSecretName: "otterscale-harbor-oidc-config"
 

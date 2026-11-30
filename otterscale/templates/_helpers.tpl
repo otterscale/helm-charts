@@ -107,6 +107,16 @@ app.kubernetes.io/component: frontend
 {{- end -}}
 {{- end -}}
 
+{{- /*
+The top-level token claim Keycloak writes the dashboard client's roles into
+and Harbor reads its groups from. Not a value: the realm and Harbor's settings
+must agree on it, and the server's roles claim cannot double as it, since
+Harbor reads only a top-level claim.
+*/ -}}
+{{- define "otterscale.harbor.rolesClaim" -}}
+harbor_roles
+{{- end -}}
+
 {{- define "otterscale.harbor.sectionName" -}}
 https-harbor
 {{- end -}}

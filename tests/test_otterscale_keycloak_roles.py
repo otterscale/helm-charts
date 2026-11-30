@@ -1,0 +1,148 @@
+"""otterscale seeds the Keycloak realm and Harbor's OIDC settings so that the
+dashboard client's roles are the only authorization names: the roles claim the
+server reads holds only that client's roles, and Harbor reads the same roles
+from a top-level harbor_roles claim, its admins being the holders of a client
+role named after harborOIDC.adminGroup."""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(__file__))
+
+from render import find, render, run, template  # noqa: E402
+
+CHART = os.path.join(os.path.dirname(__file__), "..", "otterscale")
+RELEASE = "otterscale"
+NS = "otterscale-system"
+REQUIRED = [
+    "--set", "externalURL=https://otterscale.example.com",
+    "--set", "harbor.externalURL=https://harbor.example.com",
+    "--set", "tunnel.externalURL=https://192.0.2.1:30300",
+]
+DASHBOARD = "otterscale-dashboard"
+HARBOR = "otterscale-harbor"
+ROLES_CLAIM = "harbor_roles"
+CLIENT_ROLE_MAPPER = "oidc-usermodel-client-role-mapper"
+
+
+def keycloak_roles_docs(*extra):
+    return render(RELEASE, CHART, NS, *REQUIRED, *extra)
+
+
+def keycloak_roles_realm(docs):
+    secret = find(docs, "Secret", f"{RELEASE}-keycloak-realm")
+    return json.loads(secret["stringData"]["otterscale-realm.json"])
+
+
+def keycloak_roles_harbor_config(docs):
+    secret = find(docs, "Secret", "otterscale-harbor-oidc-config")
+    return json.loads(secret["stringData"]["CONFIG_OVERWRITE_JSON"])
+
+
+def keycloak_roles_client(realm, client_id):
+    hits = [c for c in realm["clients"] if c["clientId"] == client_id]
+    assert len(hits) == 1, f"want exactly one client {client_id}, got {len(hits)}"
+    return hits[0]
+
+
+def keycloak_roles_mappers(client, claim):
+    return [m for m in client.get("protocolMappers", []) if m["config"].get("claim.name") == claim]
+
+
+def keycloak_roles_flags(mapper):
+    c = mapper["config"]
+    return {k: c.get(k) for k in ("id.token.claim", "access.token.claim", "userinfo.token.claim")}
+
+
+def check_roles_claim_takes_dashboard_roles_only():
+    # Without a client, Keycloak's client role mapper merges the user's roles
+    # from every client into the claim: account's default roles, and any other
+    # client's "admin", which the server would take as a platform admin. Seen
+    # on Keycloak 26.8.2: a user's claim held account's three default roles,
+    # and another client's "admin" passed the server's platform admin check.
+    for extra, dashboard in (([], DASHBOARD), (["--set", "keycloakRealm.clients.dashboard.id=hub"], "hub"),
+                             (["--set", "harbor.enabled=false"], DASHBOARD)):
+        realm = keycloak_roles_realm(keycloak_roles_docs(*extra))
+        mappers = keycloak_roles_mappers(keycloak_roles_client(realm, dashboard), f"resource_access.{dashboard}.roles")
+        assert len(mappers) == 1, (extra, mappers)
+        assert mappers[0]["protocolMapper"] == CLIENT_ROLE_MAPPER, mappers[0]
+        assert mappers[0]["config"].get("usermodel.clientRoleMapping.clientId") == dashboard, (extra, mappers[0])
+
+
+def check_harbor_roles_claim():
+    # Harbor reads groups from one top-level claim, and from different tokens
+    # by entry point: the dashboard's access token when the dashboard calls it,
+    # its own ID token and userinfo when the user logs in to it directly.
+    realm = keycloak_roles_realm(keycloak_roles_docs())
+    want = {
+        DASHBOARD: {"id.token.claim": "false", "access.token.claim": "true", "userinfo.token.claim": "false"},
+        HARBOR: {"id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true"},
+    }
+    for client_id, flags in want.items():
+        mappers = keycloak_roles_mappers(keycloak_roles_client(realm, client_id), ROLES_CLAIM)
+        assert len(mappers) == 1, (client_id, mappers)
+        m = mappers[0]
+        assert m["protocolMapper"] == CLIENT_ROLE_MAPPER, m
+        assert m["config"].get("usermodel.clientRoleMapping.clientId") == DASHBOARD, m
+        assert m["config"].get("multivalued") == "true", m
+        assert m["config"].get("jsonType.label") == "String", m
+        assert keycloak_roles_flags(m) == flags, (client_id, m)
+
+
+def check_dashboard_token_has_no_keycloak_groups():
+    # The server turns a token's groups into cluster groups: a Keycloak group
+    # named "admin" would become a platform admin.
+    client = keycloak_roles_client(keycloak_roles_realm(keycloak_roles_docs()), DASHBOARD)
+    kinds = [m["protocolMapper"] for m in client["protocolMappers"]]
+    assert "oidc-group-membership-mapper" not in kinds, kinds
+    assert not keycloak_roles_mappers(client, "groups"), client["protocolMappers"]
+
+
+def check_harbor_admin_client_role():
+    for extra, group in (([], "harbor_admin"), (["--set", "harborOIDC.adminGroup=registry-admins"], "registry-admins")):
+        d = keycloak_roles_docs(*extra)
+        realm = keycloak_roles_realm(d)
+        roles = [r["name"] for r in realm["roles"]["client"][DASHBOARD]]
+        assert sorted(roles) == sorted(["admin", group]), (extra, roles)
+        groups = [g for g in realm["groups"] if g["path"] == f"/{group}"]
+        assert len(groups) == 1, (extra, realm["groups"])
+        assert groups[0]["name"] == group, groups[0]
+        assert groups[0].get("clientRoles") == {DASHBOARD: [group]}, (extra, groups[0])
+        admin = [u for u in realm["users"] if u["username"] == "admin"][0]
+        assert admin["groups"] == [f"/{group}"], (extra, admin)
+        assert keycloak_roles_harbor_config(d)["oidc_admin_group"] == group, extra
+
+
+def check_admin_group_is_not_admin():
+    # The dashboard client's "admin" role already exists and makes its holders
+    # platform admins; Harbor's admin role must be another one.
+    r = template(RELEASE, CHART, NS, *REQUIRED, "--set", "harborOIDC.adminGroup=admin")
+    assert r.returncode != 0 and "harborOIDC.adminGroup" in r.stderr, r.stderr[:300]
+    r = template(RELEASE, CHART, NS, *REQUIRED, "--set", "harborOIDC.adminGroup=admin", "--set", "harbor.enabled=false")
+    assert r.returncode == 0, f"no Harbor, no Harbor admin role: {r.stderr[:300]}"
+
+
+def check_harbor_reads_harbor_roles():
+    d = keycloak_roles_docs()
+    config = keycloak_roles_harbor_config(d)
+    assert config["oidc_groups_claim"] == ROLES_CLAIM, config
+    assert config["oidc_client_id"] == HARBOR, config
+    keycloak_roles_client(keycloak_roles_realm(d), HARBOR)
+
+
+def check_without_harbor():
+    d = keycloak_roles_docs("--set", "harbor.enabled=false")
+    realm = keycloak_roles_realm(d)
+    text = json.dumps(realm)
+    assert ROLES_CLAIM not in text, "harbor_roles without Harbor"
+    assert "harbor_admin" not in text, "harbor_admin without Harbor"
+    assert [c["clientId"] for c in realm["clients"]] == [DASHBOARD], realm["clients"]
+    assert [r["name"] for r in realm["roles"]["client"][DASHBOARD]] == ["admin"], realm["roles"]
+    secrets = [x["metadata"]["name"] for x in d if x["kind"] == "Secret"]
+    assert "otterscale-harbor-oidc-config" not in secrets, secrets
+
+
+if __name__ == "__main__":
+    run([check_roles_claim_takes_dashboard_roles_only, check_harbor_roles_claim,
+         check_dashboard_token_has_no_keycloak_groups, check_harbor_admin_client_role, check_admin_group_is_not_admin,
+         check_harbor_reads_harbor_roles, check_without_harbor])
