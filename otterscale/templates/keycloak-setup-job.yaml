@@ -19,6 +19,16 @@ metadata:
 data:
   setup.sh: |
     {{- .Files.Get "files/keycloak-setup.sh" | nindent 4 }}
+  # The client the Job logs in as, as the realm has it, for the Job to make
+  # it when it is missing. Its secret stays in its Secret.
+  setup-client.json: |
+    {{- range $client := $realm.clients }}
+    {{- if eq $client.clientId (include "otterscale.keycloakSetup.clientId" $) }}
+    {{- omit $client "secret" | toJson | nindent 4 }}
+    {{- end }}
+    {{- end }}
+  manual-steps.md: |
+    {{- include "otterscale.keycloakSetup.manualSteps" . | nindent 4 }}
   plan.tsv: |
     {{- range $client := $realm.clients }}
     {{- range $m := $client.protocolMappers }}
@@ -84,14 +94,34 @@ spec:
               value: {{ printf "http://%s-http:%v%s" (include "otterscale.keycloak.fullname" .) .Values.keycloak.service.httpPort (include "otterscale.keycloak.relativePath" .) | quote }}
             - name: KEYCLOAK_REALM
               value: {{ $realm.realm | quote }}
-            # Keycloak's own admin credentials, from where Keycloak reads them.
+            # The client the Job logs in as, and what it needs.
+            - name: KEYCLOAK_SETUP_CLIENT
+              value: {{ include "otterscale.keycloakSetup.clientId" . | quote }}
+            - name: KEYCLOAK_SETUP_CLIENT_FILE
+              value: /etc/keycloak-setup/setup-client.json
+            - name: KEYCLOAK_SETUP_CLIENT_ROLES
+              value: {{ include "otterscale.keycloakSetup.clientRoles" . | quote }}
+            - name: KEYCLOAK_REALM_MANAGEMENT
+              value: {{ include "otterscale.keycloak.realmManagementClient" . | quote }}
+            - name: KEYCLOAK_ADMIN_API_SCOPE
+              value: {{ include "otterscale.keycloak.adminApiScope" . | quote }}
+            # kcadm.sh reads the client secret from KC_CLI_CLIENT_SECRET, and
+            # the password from KC_CLI_PASSWORD, so neither is ever an
+            # argument that the pod's process list shows.
+            - name: KC_CLI_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "otterscale.keycloakSetup.clientSecretName" . }}
+                  key: {{ include "otterscale.keycloak.clientSecretKey" . }}
+            - name: KEYCLOAK_SETUP_CLIENT_SECRET_NAME
+              value: {{ include "otterscale.keycloakSetup.clientSecretName" . | quote }}
+            # Keycloak's own admin credentials, from where Keycloak reads them:
+            # only to make or repair the client when it cannot log in.
             - name: KEYCLOAK_ADMIN_USER
               valueFrom:
                 configMapKeyRef:
                   name: {{ include "otterscale.keycloak.envConfigMapName" . }}
                   key: KC_BOOTSTRAP_ADMIN_USERNAME
-            # kcadm.sh reads the password from KC_CLI_PASSWORD, so it is never
-            # an argument that the pod's process list shows.
             - name: KC_CLI_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -99,6 +129,21 @@ spec:
                   key: KC_BOOTSTRAP_ADMIN_PASSWORD
             - name: KEYCLOAK_ADMIN_SECRET
               value: {{ include "otterscale.keycloak.adminSecretName" . | quote }}
+            # Printed when neither the client nor the admin can log in.
+            - name: KEYCLOAK_SETUP_MANUAL_STEPS
+              value: /etc/keycloak-setup/manual-steps.md
+            - name: KEYCLOAK_SETUP_MANUAL_STEPS_SOURCE
+              value: {{ include "otterscale.keycloakSetup.manualStepsSource" . | quote }}
+            # What the steps' <release>, <namespace>, <keycloak> and <console>
+            # stand for here.
+            - name: KEYCLOAK_SETUP_RELEASE
+              value: {{ .Release.Name | quote }}
+            - name: KEYCLOAK_SETUP_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: KEYCLOAK_SETUP_KEYCLOAK
+              value: {{ include "otterscale.keycloak.fullname" . | quote }}
+            - name: KEYCLOAK_CONSOLE_URL
+              value: {{ include "otterscale.keycloak.consoleURL" . | quote }}
             - name: KEYCLOAK_WAIT_SECONDS
               value: {{ .Values.keycloakSetup.waitSeconds | quote }}
             - name: KEYCLOAK_SETUP_PLAN

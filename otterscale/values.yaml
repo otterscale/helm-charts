@@ -134,8 +134,10 @@ keycloakRealm:
 # cannot reach once the realm exists: the roles claim takes only the dashboard
 # client's roles and, with Harbor, harbor_roles and Harbor's admin role. It
 # changes only what differs. When it cannot, the install or upgrade fails.
-# Runs only with keycloak.enabled. See "Keycloak setup job" in README.md for
-# what it sets, its failures, and the settings to make by hand without it.
+# Logs in as the realm's client otterscale-keycloak-setup, which it makes with
+# the admin password when missing. Runs only with keycloak.enabled. See
+# "Keycloak setup job" in README.md for what it sets, how it logs in, its
+# failures, and the settings to make by hand without it.
 keycloakSetup:
   # false = for a Keycloak you manage yourself; make the settings by hand.
   enabled: true

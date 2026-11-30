@@ -12,7 +12,16 @@ Keycloak imports `files/keycloak-realm.json` only when the realm does not exist 
   - A `harbor-roles-mapper` on the Harbor client writes the same claim to the ID token, the access token and userinfo. Harbor reads its groups from it.
   - The dashboard client has a role named after `harborOIDC.adminGroup` (`harbor_admin` by default), and the top-level group of that name holds it. Holders of that role are Harbor admins.
 
-The Job checks each setting first and changes only what differs, so it changes nothing on a realm that already has them. It leaves everything else alone, and does not remove anything. It uses Keycloak's own image and the admin credentials Keycloak was started with (`KC_BOOTSTRAP_ADMIN_USERNAME` from the ConfigMap `<release>-keycloak-env`, `KC_BOOTSTRAP_ADMIN_PASSWORD` from the Secret `<release>-keycloak-admin`), and never prints the password.
+The Job checks each setting first and changes only what differs, so it changes nothing on a realm that already has them. It leaves everything else alone, and does not remove anything. It uses Keycloak's own image.
+
+The Job logs in as a client of the realm made for it, `otterscale-keycloak-setup`, with the secret in the Secret `<release>-keycloak-setup-client-secret` (key `client-secret`). The chart generates that secret when it first makes the Secret, and keeps it after that. Helm does not delete the Secret: it stays through a rollback to a chart version without it, through turning `keycloakSetup.enabled` off, and after an uninstall, so that the secret keeps matching the client in Keycloak. Delete it by hand after an uninstall when the Keycloak is gone too. The client has a service account only, and needs:
+
+- these roles of `realm-management`: `manage-clients` to find the clients and add the role, `manage-users` to find or add the group, both to give the group the role, and `manage-realm` to add or change mappers (Keycloak 26.8.2 takes it for that);
+- the default client scope `kc-admin-api`, without which Keycloak 26.8.2 refuses the client's every Admin API request.
+
+Keycloak offers two ways to narrow this, and the chart uses neither. Letting client admins change mappers without `manage-realm` takes a realm setting, the mapper types client admins may change, and that setting holds for every client admin of the realm. Fine-grained admin permissions cannot limit adding groups to the one group the Job adds, and a holder of `manage-realm` can widen its own permissions again.
+
+A new realm has this client. When the client cannot log in or lacks any of these, as on the first upgrade from a chart without it, or after someone changed its secret or roles, the Job logs in once as Keycloak's admin with the password from install (`KC_BOOTSTRAP_ADMIN_USERNAME` from the ConfigMap `<release>-keycloak-env`, `KC_BOOTSTRAP_ADMIN_PASSWORD` from the Secret `<release>-keycloak-admin`). It then makes the client or brings it back to the above, with the secret from its Secret, and goes on as the client. Its log says which way it went. Once the client works, a later change of the admin password does not matter to the Job. It never prints a secret or password.
 
 The Job stays until the next install or upgrade, and its log (see below) shows what it changed.
 
@@ -29,11 +38,72 @@ kubectl -n otterscale-system logs job/otterscale-keycloak-setup
 The usual reasons:
 
 - **Keycloak does not answer** within `keycloakSetup.waitSeconds` (600 by default). The Job waits for Keycloak, and tries again when Keycloak stops answering mid-run, as it does while an upgrade replaces its pod. Helm's `--timeout` must be longer than `waitSeconds`, or Helm gives up first and reports only a timeout.
-- **The admin login fails.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user. If that user's password was changed in Keycloak since, put the current password in the Secret `<release>-keycloak-admin`, or turn the Job off and make the settings by hand.
+- **Neither the client nor the admin can log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.
 
 After fixing the cause, run the upgrade again.
+
+### Making the setup client by hand
+
+<!-- keycloak-setup-manual-steps:begin -->
+Make the client `otterscale-keycloak-setup` of the realm `otterscale` one of these two ways, then run the upgrade again. If the tool you upgrade with asks to roll back first, as aidpx does, roll back to the revision before the upgrade and then upgrade: the client's Secret stays through the rollback.
+
+The log that prints these steps says what these stand for:
+
+- `<namespace>` and `<release>`: the release's namespace and name.
+- `<keycloak>`: Keycloak's name in the release, `<release>-keycloak`, or `<release>` when that has `keycloak` in it already.
+- `<console>`: Keycloak's admin console, `externalURL` followed by `keycloak.http.relativePath` (`/auth` by default) and `/admin/`.
+
+**A. In the Keycloak admin console**, at `<console>master/console/` as an admin of the master realm, then in the realm `otterscale`; or at `<console>otterscale/console/` as an admin of that realm:
+
+1. **Clients** > **Create client**: **Client ID** `otterscale-keycloak-setup`, **Next**. Turn **Client authentication** and **Service account roles** on, and every other flow off. **Next**, **Save**. If the client exists already, open it and check these instead.
+2. In the client, **Client scopes** > **Add client scope**: check `kc-admin-api`, **Add** > **Default**.
+3. **Service account roles** > **Assign role** > **Client roles**: check `manage-clients`, `manage-realm` and `manage-users` of `realm-management`, **Assign**.
+4. **Credentials**: copy the **Client Secret**, and put it in the chart's Secret:
+
+   ```sh
+   kubectl -n <namespace> patch secret <keycloak>-setup-client-secret -p '{"stringData":{"client-secret":"<client secret>"}}'
+   ```
+
+**B. With Keycloak's recovery command**, when no one can log in to the admin console. It makes a temporary admin user of the master realm, and only works while Keycloak is stopped: from step 3 to step 5, no one can log in to OtterScale or Harbor.
+
+1. Copy Keycloak's pod, with its database settings, to run the command in:
+
+   ```sh
+   kubectl -n <namespace> debug <keycloak>-0 --copy-to=keycloak-recovery --container=keycloak --profile=restricted -- sleep infinity
+   ```
+
+2. Note how many replicas Keycloak has (1 by default), to start as many again in step 5:
+
+   ```sh
+   kubectl -n <namespace> get statefulset <keycloak> -o jsonpath='{.spec.replicas}{"\n"}'
+   ```
+
+3. Stop Keycloak, and wait for its pods to end. When they are gone already, `kubectl wait` may say `no matching resources found` and fail; that counts as done too.
+
+   ```sh
+   kubectl -n <namespace> scale statefulset <keycloak> --replicas=0
+   kubectl -n <namespace> wait pod -l app.kubernetes.io/name=keycloak,app.kubernetes.io/instance=<release> --for=delete --timeout=5m
+   ```
+
+4. Make the temporary admin `temp-admin`. The command asks for its password twice:
+
+   ```sh
+   kubectl -n <namespace> exec -it keycloak-recovery -- /opt/keycloak/bin/kc.sh bootstrap-admin user --username temp-admin
+   ```
+
+5. Remove the copy, and start Keycloak again with the replicas of step 2:
+
+   ```sh
+   kubectl -n <namespace> delete pod keycloak-recovery
+   kubectl -n <namespace> scale statefulset <keycloak> --replicas=<replicas of step 2>
+   kubectl -n <namespace> rollout status statefulset <keycloak> --timeout=10m
+   ```
+
+6. Log in at `<console>master/console/` as `temp-admin`, and make the client as in A.
+7. Delete `temp-admin`: in the master realm, **Users** > `temp-admin` > **Action** > **Delete**, and **Delete** again to confirm.
+<!-- keycloak-setup-manual-steps:end -->
 
 ### Turning it off
 
@@ -50,9 +120,11 @@ With Harbor, also:
 
 `files/keycloak-realm.json` has the exact values.
 
+Without the Job, the chart neither puts the client `otterscale-keycloak-setup` in a new realm nor makes its Secret. Where the Job ran before, the realm keeps the client, which holds `manage-realm`, and the cluster keeps its Secret `<release>-keycloak-setup-client-secret`: delete the client in **Clients**, and then the Secret, if nothing else uses them.
+
 ### What changes on an existing install
 
-The first run on a realm from an earlier chart changes what users get:
+The first run on a realm from an earlier chart adds the client `otterscale-keycloak-setup` (see above), and changes what users get:
 
 - The roles claim loses the roles of other clients, such as `account`'s default roles (`manage-account`, `view-profile` and others). The server turns that claim into cluster groups, so `oidc:manage-account` and the like go away, and a role named `admin` under another client no longer makes its holders platform admins. Bindings made to those groups stop working.
 - Harbor reads its groups from `harbor_roles`, the dashboard client's roles, instead of Keycloak group names.

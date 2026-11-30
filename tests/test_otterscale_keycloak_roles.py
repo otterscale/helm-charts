@@ -151,7 +151,11 @@ def check_without_harbor():
     text = json.dumps(realm)
     assert ROLES_CLAIM not in text, "harbor_roles without Harbor"
     assert "harbor_admin" not in text, "harbor_admin without Harbor"
-    assert [c["clientId"] for c in realm["clients"]] == [DASHBOARD], realm["clients"]
+    # Besides the dashboard's, only the client the setup Job logs in as, by
+    # the name the chart gives the Job.
+    job = find(d, "Job", f"{RELEASE}-keycloak-setup")["spec"]["template"]["spec"]["containers"][0]
+    setup = [e["value"] for e in job["env"] if e["name"] == "KEYCLOAK_SETUP_CLIENT"]
+    assert [c["clientId"] for c in realm["clients"]] == [DASHBOARD, *setup], realm["clients"]
     assert [r["name"] for r in realm["roles"]["client"][DASHBOARD]] == ["admin"], realm["roles"]
     secrets = [x["metadata"]["name"] for x in d if x["kind"] == "Secret"]
     assert "otterscale-harbor-oidc-config" not in secrets, secrets
