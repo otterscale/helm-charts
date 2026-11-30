@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from render import find, render, run, template  # noqa: E402
+from render import find, keycloak_client, keycloak_realm, render, run, template  # noqa: E402
 
 CHART = os.path.join(os.path.dirname(__file__), "..", "otterscale")
 RELEASE = "otterscale"
@@ -40,19 +40,12 @@ def keycloak_roles_docs(*extra):
 
 
 def keycloak_roles_realm(docs):
-    secret = find(docs, "Secret", f"{RELEASE}-keycloak-realm")
-    return json.loads(secret["stringData"]["otterscale-realm.json"])
+    return keycloak_realm(docs, RELEASE)
 
 
 def keycloak_roles_harbor_config(docs):
     secret = find(docs, "Secret", "otterscale-harbor-oidc-config")
     return json.loads(secret["stringData"]["CONFIG_OVERWRITE_JSON"])
-
-
-def keycloak_roles_client(realm, client_id):
-    hits = [c for c in realm["clients"] if c["clientId"] == client_id]
-    assert len(hits) == 1, f"want exactly one client {client_id}, got {len(hits)}"
-    return hits[0]
 
 
 def keycloak_roles_mappers(client, claim):
@@ -73,7 +66,7 @@ def check_roles_claim_takes_dashboard_roles_only():
     for extra, dashboard in (([], DASHBOARD), (["--set", "keycloakRealm.clients.dashboard.id=hub"], "hub"),
                              (["--set", "harbor.enabled=false"], DASHBOARD)):
         realm = keycloak_roles_realm(keycloak_roles_docs(*extra))
-        mappers = keycloak_roles_mappers(keycloak_roles_client(realm, dashboard), f"resource_access.{dashboard}.roles")
+        mappers = keycloak_roles_mappers(keycloak_client(realm, dashboard), f"resource_access.{dashboard}.roles")
         assert len(mappers) == 1, (extra, mappers)
         assert mappers[0]["protocolMapper"] == CLIENT_ROLE_MAPPER, mappers[0]
         assert mappers[0]["config"].get("usermodel.clientRoleMapping.clientId") == dashboard, (extra, mappers[0])
@@ -89,7 +82,7 @@ def check_harbor_roles_claim():
         HARBOR: {"id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true"},
     }
     for client_id, flags in want.items():
-        mappers = keycloak_roles_mappers(keycloak_roles_client(realm, client_id), ROLES_CLAIM)
+        mappers = keycloak_roles_mappers(keycloak_client(realm, client_id), ROLES_CLAIM)
         assert len(mappers) == 1, (client_id, mappers)
         m = mappers[0]
         assert m["protocolMapper"] == CLIENT_ROLE_MAPPER, m
@@ -102,7 +95,7 @@ def check_harbor_roles_claim():
 def check_dashboard_token_has_no_keycloak_groups():
     # The server turns a token's groups into cluster groups: a Keycloak group
     # named "admin" would become a platform admin.
-    client = keycloak_roles_client(keycloak_roles_realm(keycloak_roles_docs()), DASHBOARD)
+    client = keycloak_client(keycloak_roles_realm(keycloak_roles_docs()), DASHBOARD)
     kinds = [m["protocolMapper"] for m in client["protocolMappers"]]
     assert "oidc-group-membership-mapper" not in kinds, kinds
     assert not keycloak_roles_mappers(client, "groups"), client["protocolMappers"]
@@ -137,7 +130,7 @@ def check_harbor_reads_harbor_roles():
     config = keycloak_roles_harbor_config(d)
     assert config["oidc_groups_claim"] == ROLES_CLAIM, config
     assert config["oidc_client_id"] == HARBOR, config
-    keycloak_roles_client(keycloak_roles_realm(d), HARBOR)
+    keycloak_client(keycloak_roles_realm(d), HARBOR)
 
 
 def check_harbor_core_restarts_on_every_render():

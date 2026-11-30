@@ -1,4 +1,5 @@
 """Shared helpers for chart render tests: `helm template`, then look objects up."""
+import json
 import subprocess
 import sys
 
@@ -23,6 +24,18 @@ def render(release, chart, namespace, *extra):
 def find(docs, kind, name):
     hits = [d for d in docs if d["kind"] == kind and d["metadata"]["name"] == name]
     assert len(hits) == 1, f"want exactly one {kind}/{name}, got {len(hits)}"
+    return hits[0]
+
+
+def keycloak_realm(docs, release):
+    """The Keycloak realm the otterscale chart seeds, from its Secret."""
+    secret = find(docs, "Secret", f"{release}-keycloak-realm")
+    return json.loads(secret["stringData"]["otterscale-realm.json"])
+
+
+def keycloak_client(realm, client_id):
+    hits = [c for c in realm["clients"] if c["clientId"] == client_id]
+    assert len(hits) == 1, f"want exactly one client {client_id}, got {len(hits)}"
     return hits[0]
 
 

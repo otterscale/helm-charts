@@ -136,9 +136,31 @@ dials an IP sends no SNI for Envoy to match one against.
 {{- .Values.tunnel.externalURL -}}
 {{- end -}}
 
+{{- /* Keycloak's path prefix, without the trailing slash. */ -}}
+{{- define "otterscale.keycloak.relativePath" -}}
+{{- .Values.keycloak.http.relativePath | trimSuffix "/" -}}
+{{- end -}}
+
 {{- define "otterscale.keycloak.realmURL" -}}
-{{- $relativePath := .Values.keycloak.http.relativePath | trimSuffix "/" -}}
-{{- printf "%s%s/realms/%s" (include "otterscale.externalURL" .) $relativePath .Values.keycloakRealm.name -}}
+{{- printf "%s%s/realms/%s" (include "otterscale.externalURL" .) (include "otterscale.keycloak.relativePath" .) .Values.keycloakRealm.name -}}
+{{- end -}}
+
+{{- /*
+The realm this chart seeds a new Keycloak with, as JSON. The setup Job takes
+the settings it brings an existing realm to from it too.
+*/ -}}
+{{- define "otterscale.keycloak.realm" -}}
+{{- tpl (.Files.Get "files/keycloak-realm.json") . -}}
+{{- end -}}
+
+{{- /* Keycloak reads its admin user from this ConfigMap. */ -}}
+{{- define "otterscale.keycloak.envConfigMapName" -}}
+{{- printf "%s-env" (include "otterscale.keycloak.fullname" .) -}}
+{{- end -}}
+
+{{- /* Keycloak reads its admin password from this Secret. */ -}}
+{{- define "otterscale.keycloak.adminSecretName" -}}
+{{- printf "%s-admin" (include "otterscale.keycloak.fullname" .) -}}
 {{- end -}}
 
 {{- define "otterscale.gateway.name" -}}
@@ -246,7 +268,7 @@ https-hci
 
 {{- define "otterscale.keycloak.adminPassword" -}}
 {{- include "otterscale.credential" (dict "ctx" . "cache" "_cachedKeycloakAdminPassword"
-    "name" (printf "%s-admin" (include "otterscale.keycloak.fullname" .))
+    "name" (include "otterscale.keycloak.adminSecretName" .)
     "key" "KC_BOOTSTRAP_ADMIN_PASSWORD"
     "override" .Values.keycloakRealm.auth.adminPassword "length" 10) -}}
 {{- end -}}
