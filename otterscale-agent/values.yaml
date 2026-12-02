@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/otterscale/otterscale
-  tag: v1.6.1
+  tag: v1.6.2
   pullPolicy: IfNotPresent
 
 agent:
@@ -28,6 +28,13 @@ agent:
 # Empty is right for a public CA. Create the Secret here; the chart does not.
 # INTERNAL WIRING: tenant-operator mounts this same Secret by name (optional),
 # so it must stay "otterscale-ca" while that operator is enabled.
+# With trust-manager on the cluster, a Bundle also copies this certificate into
+# a ConfigMap otterscale-root-ca.crt (key ca.crt) in every namespace, so tenant
+# apps can verify the control plane. trust-manager reads Secret sources only
+# from its trust namespace (app.trust.namespace), so that must be the namespace
+# this chart is installed in. The Bundle is rendered only if the cluster serves
+# the Bundle API when this chart is installed or upgraded: trust-manager
+# installed after this chart takes effect on this chart's next upgrade.
 trustedCA:
   secretName: ""
   key: "ca.crt"
