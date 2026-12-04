@@ -4,9 +4,9 @@ dependencies:
   version: 7.4.0
 - name: valkey
   repository: https://valkey.io/valkey-helm/
-  version: 0.12.1
+  version: 1.1.0
 - name: harbor
   repository: https://helm.goharbor.io
   version: 1.19.4
-digest: sha256:aef0e8e6869c8d4a32177a88966156152b82d8b8261d1bf33715092f128a0ca0
-generated: "2026-11-10T16:10:31.927023115+08:00"
+digest: sha256:417d910f5d0bcad469e6d967bae85f5d3f3b8230bb4577529f3d988d8fc3f1a4
+generated: "2026-12-04T08:36:40.674357105Z"
