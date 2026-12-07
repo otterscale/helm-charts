@@ -1,0 +1,24 @@
+{{- /*
+OpenShift only. The proxy pods are made by the controllers at runtime, not by this chart, with a fixed
+UID/GID 65532 on the envoy, shutdown-manager and ai-gateway-extproc containers and a ServiceAccount per
+Gateway, so the binding is to every ServiceAccount of the namespace rather than to named ones.
+*/}}
+{{- if .Values.openshift.enabled }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-proxy-scc
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:{{ required "openshift.scc is required when openshift.enabled is true" .Values.openshift.scc }}
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:{{ .Release.Namespace }}
+{{- end }}

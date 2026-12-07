@@ -2,7 +2,7 @@ apiVersion: v2
 name: envoy-gateway
 description: A Helm chart for envoy-gateway
 type: application
-version: 1.2.1
+version: 1.2.2
 # renovate: image=docker.io/envoyproxy/gateway-helm
 appVersion: 1.10.0
 annotations:
@@ -13,6 +13,10 @@ dependencies:
     version: 1.10.0
     repository: oci://docker.io/envoyproxy
     condition: gateway-helm.enabled
+  - name: gateway-crds-helm
+    version: 1.10.0
+    repository: oci://docker.io/envoyproxy
+    condition: gateway-crds-helm.enabled
   - name: ai-gateway-crds-helm
     version: 1.3.0
     repository: oci://docker.io/envoyproxy

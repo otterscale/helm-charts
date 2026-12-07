@@ -48,6 +48,23 @@ gateway-helm:
             kind: InferencePool
             version: v1
 
+# Envoy Gateway CRDs as templates. Use with gateway-helm.crds.enabled=false
+# when the platform owns the Gateway API CRDs (OpenShift).
+gateway-crds-helm:
+  enabled: false
+
+  crds:
+    gatewayAPI:
+      enabled: false
+      channel: experimental
+    envoyGateway:
+      enabled: true
+
+openshift:
+  # Let the proxy pods (fixed UID 65532) use the SCC below.
+  enabled: false
+  scc: nonroot-v2
+
 ai-gateway-crds-helm:
   enabled: true
 
