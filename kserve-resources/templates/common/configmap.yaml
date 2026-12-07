@@ -1,7 +1,12 @@
 {{- if (ternary .Values.kserve.inferenceServiceConfig.enabled .Values.kserve.createSharedResources (kindIs "bool" .Values.kserve.inferenceServiceConfig.enabled)) }}
-{{- include "kserve-common.renderPatchedResource" (dict
+{{- $rendered := include "kserve-common.renderPatchedResource" (dict
   "baseFile" "files/common/configmap.yaml"
   "patchFile" "files/common/configmap-patch.yaml"
   "replaceNamespace" true
   "context" .) -}}
+{{- if and .Values.openshift .Values.openshift.enabled -}}
+{{- /* OpenShift: without uidModelcar the modelcar and main containers keep the UID the SCC assigns */ -}}
+{{- $rendered = regexReplaceAll "(?m)^[ \\t]*\"uidModelcar\":[ \\t]*[0-9]+,[ \\t]*\\n" $rendered "" -}}
+{{- end -}}
+{{ $rendered }}
 {{- end }}
