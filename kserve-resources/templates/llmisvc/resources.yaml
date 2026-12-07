@@ -10,7 +10,8 @@
 {{- if not .Values.kserve.llmisvc.createLLMDCRDs -}}
 {{- $skipCRDNames = concat $skipCRDNames (include "llm-isvc-resources.llmdCRDNames" . | fromYamlArray) -}}
 {{- end -}}
-{{- if not $skipCRDNames -}}
+{{- $openshift := and .Values.openshift .Values.openshift.enabled -}}
+{{- if and (not $skipCRDNames) (not $openshift) -}}
 {{ $rendered }}
 {{- else -}}
 {{- range $doc := splitList "\n---\n" $rendered -}}
@@ -27,9 +28,31 @@
 {{- $skip = true -}}
 {{- end -}}
 {{- end -}}
+{{- /* OpenShift: the base manifest fixes runAsUser, and a values patch can only set a key, not remove it */ -}}
+{{- $changed := false -}}
+{{- if and $openshift $parsed (eq (default "" $parsed.kind) "Deployment") -}}
+{{- $podSpec := $parsed.spec.template.spec -}}
+{{- if $podSpec.securityContext -}}
+{{- range $k := list "runAsUser" "runAsGroup" "fsGroup" -}}
+{{- $_ := unset $podSpec.securityContext $k -}}
+{{- end -}}
+{{- end -}}
+{{- range $c := concat (default list $podSpec.initContainers) (default list $podSpec.containers) -}}
+{{- if $c.securityContext -}}
+{{- range $k := list "runAsUser" "runAsGroup" -}}
+{{- $_ := unset $c.securityContext $k -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $changed = true -}}
+{{- end -}}
 {{- if and $parsed (not $skip) }}
 ---
+{{- if $changed }}
+{{ toYaml $parsed }}
+{{- else }}
 {{ $trimmed }}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

@@ -254,3 +254,8 @@ kserve:
         className: istio
 commonLabels: {}
 commonAnnotations: {}
+
+openshift:
+  # Drop the fixed UID/GID of the controller Deployment so it runs with the
+  # namespace's UID range (restricted-v2), as Open Data Hub's overlay does.
+  enabled: false
