@@ -10,6 +10,35 @@
   {{- fail "tunnel.externalURL must be set: it is the URL agents dial for the tunnel, and nothing else in this chart reaches that listener" }}
 {{- end }}
 
+{{- if .Values.tunnel.gateway.enabled }}
+  {{- if not (hasPrefix "https://" .Values.tunnel.externalURL) }}
+    {{- fail (printf "tunnel.externalURL must start with https:// when tunnel.gateway.enabled — the Gateway forwards the agents' TLS to the server, got %q" .Values.tunnel.externalURL) }}
+  {{- end }}
+  {{- $tHost := include "otterscale.tunnel.host" . }}
+  {{- $tPort := include "otterscale.tunnel.port" . }}
+  {{- $tNamed := include "otterscale.listenerHostname" $tHost }}
+  {{- $others := list (list "externalURL" (include "otterscale.host" .) (include "otterscale.listenerSet.port" .)) }}
+  {{- if .Values.harbor.enabled }}
+    {{- $others = append $others (list "harbor.externalURL" (include "otterscale.harbor.host" .) (include "otterscale.harbor.port" .)) }}
+  {{- end }}
+  {{- range $others }}
+    {{- $name := index . 0 }}
+    {{- $host := index . 1 }}
+    {{- $port := index . 2 }}
+    {{- if eq $port $tPort }}
+      {{- if not $tNamed }}
+        {{- fail (printf "tunnel.externalURL is an IP (%s), so its listener is TCP and needs port %s to itself, but %s is on that port too. Write another port into tunnel.externalURL (e.g. https://%s:8300)" $tHost $tPort $name $tHost) }}
+      {{- end }}
+      {{- if not (include "otterscale.listenerHostname" $host) }}
+        {{- fail (printf "%s is an IP (%s), so its listener takes every name on port %s, and the tunnel listener for %s cannot share it. Write another port into tunnel.externalURL" $name $host $tPort $tHost) }}
+      {{- end }}
+      {{- if eq $host $tHost }}
+        {{- fail (printf "tunnel.externalURL and %s are both %q on port %s: the tunnel needs its own DNS name or its own port" $name $tHost $tPort) }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
 {{- if not .Values.expose.gateway.name }}
   {{- fail "expose.gateway.name must be set: it is the Gateway this release hangs its listener off" }}
 {{- end }}

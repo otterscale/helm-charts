@@ -1,0 +1,24 @@
+{{- if .Values.tunnel.gateway.enabled }}
+{{- $protocol := include "otterscale.tunnel.protocol" . }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: {{ $protocol }}Route
+metadata:
+  name: {{ include "otterscale.fullname" . }}-tunnel
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otterscale.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: ListenerSet
+    name: {{ include "otterscale.listenerSet.name" . }}
+    sectionName: {{ include "otterscale.tunnel.sectionName" . }}
+  {{- if eq $protocol "TLS" }}
+  hostnames:
+  - {{ include "otterscale.tunnel.host" . | quote }}
+  {{- end }}
+  rules:
+  - backendRefs:
+    - name: {{ include "otterscale.tunnel.serviceName" . }}
+      port: {{ .Values.tunnel.port }}
+{{- end }}
