@@ -7,9 +7,16 @@ metadata:
     {{- include "otterscale.labels" . | nindent 4 }}
 spec:
   parentRefs:
+  {{- if .Values.expose.listenerSet.enabled }}
   - kind: ListenerSet
     name: {{ include "otterscale.listenerSet.name" . }}
     sectionName: {{ include "otterscale.listenerSet.sectionName" . }}
+  {{- else }}
+  - kind: Gateway
+    name: {{ include "otterscale.gateway.name" . }}
+    namespace: {{ include "otterscale.gateway.namespace" . }}
+    sectionName: {{ include "otterscale.listenerSet.sectionName" . }}
+  {{- end }}
   hostnames:
   - {{ include "otterscale.host" . | quote }}
   rules:

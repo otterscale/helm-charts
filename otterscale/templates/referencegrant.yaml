@@ -1,0 +1,22 @@
+{{- /*
+Without a ListenerSet the listeners are on the Gateway, which reads the
+certificate from this namespace.
+*/ -}}
+{{- if and (not .Values.expose.listenerSet.enabled) (ne (include "otterscale.gateway.namespace" .) .Release.Namespace) }}
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: {{ include "otterscale.fullname" . }}-gateway-tls
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otterscale.labels" . | nindent 4 }}
+spec:
+  from:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    namespace: {{ include "otterscale.gateway.namespace" . }}
+  to:
+  - group: ""
+    kind: Secret
+    name: {{ include "otterscale.listenerSet.tlsSecretName" . }}
+{{- end }}

@@ -15,6 +15,12 @@ expose:
     name: "otterscale-gateway"
     namespace: "envoy-gateway-system"
 
+  # false = no ListenerSet. The Gateway itself must then carry the listeners
+  # "https-hci" and "https-harbor", and the HTTPRoutes attach to those. For a
+  # platform whose Gateway API has no ListenerSet (OpenShift).
+  listenerSet:
+    enabled: true
+
   # Two HTTPS listeners on that Gateway, sharing this certificate:
   # "https-hci" (dashboard, server API, Keycloak) on this port, and
   # "https-harbor" on harbor.externalURL's port. Both only accept HTTPRoutes
@@ -47,6 +53,11 @@ expose:
 trustedCA:
   secretName: ""
   key: "ca.crt"
+
+openshift:
+  # Let the pods (fixed UIDs) use the SCC below.
+  enabled: false
+  scc: nonroot-v2
 
 # Root secret for issuing agent join tokens. The registration endpoint is
 # unauthenticated, so without it any caller could claim any cluster.
