@@ -1,0 +1,16 @@
+{{- if and .Values.trustedCA.secretName (.Capabilities.APIVersions.Has "trust.cert-manager.io/v1alpha1/Bundle") }}
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: otterscale-root-ca.crt
+  labels:
+    {{- include "otterscale-agent.labels" . | nindent 4 }}
+spec:
+  sources:
+    - secret:
+        name: {{ .Values.trustedCA.secretName | quote }}
+        key: {{ .Values.trustedCA.key | quote }}
+  target:
+    configMap:
+      key: ca.crt
+{{- end }}

@@ -18,7 +18,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "otterscale.server.fullname" . }}-tunnel
+  name: {{ include "otterscale.tunnel.serviceName" . }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "otterscale.server.labels" . | nindent 4 }}

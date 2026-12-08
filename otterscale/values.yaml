@@ -54,11 +54,15 @@ trustedCA:
 # already handed to an agent.
 joinSecret: ""
 
-# Agents dial this directly. Not behind the Gateway: mTLS would not survive a
-# terminating listener.
+# Agents dial externalURL; its host is the only SAN of the server's tunnel
+# certificate, so changing it means changing every agent's tunnelServerURL.
 tunnel:
   externalURL: "" # REQUIRED, e.g. https://<node>:<nodePort>
-  type: NodePort
+  # Serve the tunnel on expose.gateway without terminating its mTLS:
+  # TLS passthrough for a DNS host, TCP on a port of its own for an IP.
+  gateway:
+    enabled: false
+  type: NodePort # ClusterIP with gateway.enabled
   port: 8300
   nodePort: "30300" # NodePort only
 

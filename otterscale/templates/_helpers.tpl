@@ -141,6 +141,41 @@ dials an IP sends no SNI for Envoy to match one against.
 {{- .Values.keycloak.http.relativePath | trimSuffix "/" -}}
 {{- end -}}
 
+{{- define "otterscale.tunnel.host" -}}
+{{- $hostport := include "otterscale.tunnel.externalURL" . | trimSuffix "/" | trimPrefix "https://" -}}
+{{- regexReplaceAll ":[0-9]+$" $hostport "" -}}
+{{- end -}}
+
+{{- define "otterscale.tunnel.port" -}}
+{{- $hostport := include "otterscale.tunnel.externalURL" . | trimSuffix "/" | trimPrefix "https://" -}}
+{{- $found := regexFind ":[0-9]+$" $hostport -}}
+{{- if $found -}}
+  {{- trimPrefix ":" $found -}}
+{{- else -}}
+  {{- 443 -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "otterscale.tunnel.sectionName" -}}
+tls-tunnel
+{{- end -}}
+
+{{- define "otterscale.tunnel.serviceName" -}}
+{{- printf "%s-tunnel" (include "otterscale.server.fullname" .) -}}
+{{- end -}}
+
+{{- /*
+Through the Gateway, TCP when the tunnel host is an IP (no SNI to route on),
+TLS passthrough when it is a DNS name.
+*/ -}}
+{{- define "otterscale.tunnel.protocol" -}}
+{{- if include "otterscale.listenerHostname" (include "otterscale.tunnel.host" .) -}}
+TLS
+{{- else -}}
+TCP
+{{- end -}}
+{{- end -}}
+
 {{- define "otterscale.keycloak.realmURL" -}}
 {{- printf "%s%s/realms/%s" (include "otterscale.externalURL" .) (include "otterscale.keycloak.relativePath" .) .Values.keycloakRealm.name -}}
 {{- end -}}

@@ -24,6 +24,23 @@
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": true,
       "frontchannelLogout": true,
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "basic",
+        "email",
+        "service_account",
+        "kc-admin-api"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "microprofile-jwt",
+        "organization"
+      ],
       "redirectUris": [
         "{{ include "otterscale.externalURL" . }}/*"
       ],

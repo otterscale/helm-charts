@@ -42,3 +42,21 @@ spec:
       - kind: Secret
         name: {{ include "otterscale.listenerSet.tlsSecretName" . }}
   {{- end }}
+  {{- if .Values.tunnel.gateway.enabled }}
+  {{- $protocol := include "otterscale.tunnel.protocol" . }}
+  - name: {{ include "otterscale.tunnel.sectionName" . }}
+    {{- with include "otterscale.listenerHostname" (include "otterscale.tunnel.host" .) }}
+    hostname: {{ . | quote }}
+    {{- end }}
+    protocol: {{ $protocol }}
+    port: {{ include "otterscale.tunnel.port" . }}
+    allowedRoutes:
+      namespaces:
+        from: Same
+      kinds:
+      - kind: {{ $protocol }}Route
+    {{- if eq $protocol "TLS" }}
+    tls:
+      mode: Passthrough
+    {{- end }}
+  {{- end }}
