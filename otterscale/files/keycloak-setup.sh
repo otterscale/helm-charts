@@ -27,6 +27,7 @@
 # The plan has one setting per line, tab-separated:
 #   mapper <clientId> <name> <protocol> <protocolMapper> <key=value>...
 #   group-role <group> <clientId> <role>
+#   admin-api-scope <clientId>
 set -uo pipefail
 
 KCADM=/opt/keycloak/bin/kcadm.sh
@@ -148,10 +149,47 @@ json_string() {
 	printf '"%s"' "${s//\"/\\\"}"
 }
 
+# add_admin_api_scope KCADM_FN CLIENT_ID CLIENT_UUID: the client has the Admin
+# API's client scope among its default ones, by KCADM_FN (admin_kcadm or
+# realm_kcadm). Keycloak does not make a scope default while the client has it
+# as optional: it answers success and changes nothing. As optional the scope
+# reaches no token that does not ask for it, so it is moved, which takes
+# nothing away. Reads the default scopes again after, to fail rather than log
+# a change that did not happen.
+add_admin_api_scope() {
+	local kcadm=$1 client=$2 cid=$3 scope=$KEYCLOAK_ADMIN_API_SCOPE scopes optional scope_id
+	scopes=$(must "read the default client scopes of client $client" "$kcadm" get \
+		"clients/$cid/default-client-scopes" --fields name --format csv --noquotes </dev/null) || exit 1
+	if grep -qxF "$scope" <<<"$scopes"; then
+		log "client $client: already has default client scope $scope"
+		return
+	fi
+	scope_id=$(must "find client scope $scope" "$kcadm" get client-scopes \
+		--fields id,name --format csv --noquotes </dev/null) || exit 1
+	scope_id=$(grep ",$scope\$" <<<"$scope_id")
+	[[ -n $scope_id ]] || fail "find client scope $scope" \
+		"realm $KEYCLOAK_REALM has none; Keycloak 26.8.2 and later make it in every realm"
+	scope_id=${scope_id%%,*}
+	optional=$(must "read the optional client scopes of client $client" "$kcadm" get \
+		"clients/$cid/optional-client-scopes" --fields name --format csv --noquotes </dev/null) || exit 1
+	if grep -qxF "$scope" <<<"$optional"; then
+		must "remove optional client scope $scope from client $client" "$kcadm" delete \
+			"clients/$cid/optional-client-scopes/$scope_id" </dev/null >/dev/null || exit 1
+		log "client $client: removed $scope from its optional client scopes, where it has no effect, to make it a default one"
+	fi
+	must "add client scope $scope to client $client" "$kcadm" update \
+		"clients/$cid/default-client-scopes/$scope_id" </dev/null >/dev/null || exit 1
+	scopes=$(must "read the default client scopes of client $client" "$kcadm" get \
+		"clients/$cid/default-client-scopes" --fields name --format csv --noquotes </dev/null) || exit 1
+	grep -qxF "$scope" <<<"$scopes" || fail "add client scope $scope to client $client" \
+		"Keycloak answered success, but the client still lacks it among its default client scopes"
+	log "client $client: added default client scope $scope"
+}
+
 # repair_client: as the admin, makes the client, or brings an existing one to
 # its settings: the secret in its Secret, its scopes and roles.
 repair_client() {
-	local client=$KEYCLOAK_SETUP_CLIENT cid scopes scope_id user role roles=()
+	local client=$KEYCLOAK_SETUP_CLIENT cid user role roles=()
 	must "find realm $KEYCLOAK_REALM" admin_kcadm_bare get "realms/$KEYCLOAK_REALM" --fields realm \
 		</dev/null >/dev/null || exit 1
 	cid=$(must "find client $client" id_of admin_kcadm "$client") || exit 1
@@ -169,18 +207,7 @@ repair_client() {
 		must "set the secret of client $client" admin_kcadm update "clients/$cid" --merge -f - >/dev/null || exit 1
 	log "client $client: secret set to the one in Secret $KEYCLOAK_SETUP_CLIENT_SECRET_NAME"
 
-	scopes=$(must "read the default client scopes of client $client" admin_kcadm get \
-		"clients/$cid/default-client-scopes" --fields name --format csv --noquotes </dev/null) || exit 1
-	if ! grep -qxF "$KEYCLOAK_ADMIN_API_SCOPE" <<<"$scopes"; then
-		scope_id=$(must "find client scope $KEYCLOAK_ADMIN_API_SCOPE" admin_kcadm get client-scopes \
-			--fields id,name --format csv --noquotes </dev/null) || exit 1
-		scope_id=$(grep ",$KEYCLOAK_ADMIN_API_SCOPE\$" <<<"$scope_id")
-		[[ -n $scope_id ]] || fail "find client scope $KEYCLOAK_ADMIN_API_SCOPE" \
-			"realm $KEYCLOAK_REALM has none; Keycloak 26.8.2 and later make it in every realm"
-		must "add client scope $KEYCLOAK_ADMIN_API_SCOPE to client $client" admin_kcadm update \
-			"clients/$cid/default-client-scopes/${scope_id%%,*}" </dev/null >/dev/null || exit 1
-		log "client $client: added default client scope $KEYCLOAK_ADMIN_API_SCOPE"
-	fi
+	add_admin_api_scope admin_kcadm "$client" "$cid"
 
 	user=$(must "find the service account of client $client" admin_kcadm get \
 		"clients/$cid/service-account-user" --fields id --format csv --noquotes </dev/null) || exit 1
@@ -303,6 +330,16 @@ ensure_group_role() {
 	log "group /$group: given role $role of client $client"
 }
 
+# ensure_admin_api_scope CLIENT_ID: the client has the Admin API's client scope
+# among its default ones. Keycloak 26.8.2 makes it in every realm on its
+# upgrade, but gives it only to its own admin clients: a client that calls the
+# Admin API, such as the dashboard's, gets 401 until it has it.
+ensure_admin_api_scope() {
+	local cid
+	cid=$(client_uuid "$1") || exit 1
+	add_admin_api_scope realm_kcadm "$1" "$cid"
+}
+
 # configure DEADLINE: one run through the plan.
 configure() {
 	local fields
@@ -312,6 +349,7 @@ configure() {
 		case ${fields[0]-} in
 		mapper) ensure_mapper "${fields[@]:1}" ;;
 		group-role) ensure_group_role "${fields[@]:1}" ;;
+		admin-api-scope) ensure_admin_api_scope "${fields[@]:1}" ;;
 		'') ;;
 		*) fail "read the plan" "unknown setting ${fields[0]}" ;;
 		esac

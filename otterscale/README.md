@@ -7,6 +7,7 @@ The OtterScale hub: the server, the dashboard, and the Keycloak, Valkey and Harb
 Keycloak imports `files/keycloak-realm.json` only when the realm does not exist yet, so a realm created by an earlier version of this chart does not get later changes to that file. With `keycloak.enabled`, a Job (`<release>-keycloak-setup`) runs after every install and upgrade and brings the realm to these settings of `files/keycloak-realm.json`:
 
 - The roles claim (`resource_access.<dashboard client>.roles`, mapper `roles-mapper` of the dashboard client) takes only the dashboard client's roles.
+- The dashboard client has the default client scope `kc-admin-api`. Keycloak 26.8.2 refuses every Admin API request of a client without it, so the dashboard lists no users. Its upgrade to 26.8.2 makes the scope in every realm, but gives it only to Keycloak's own admin clients. Where the client has it as an optional client scope, which has no effect, the Job moves it to the default ones.
 - With `harbor.enabled`:
   - A `harbor-roles-mapper` on the dashboard client writes the dashboard client's roles to the top-level `harbor_roles` claim of the access token.
   - A `harbor-roles-mapper` on the Harbor client writes the same claim to the ID token, the access token and userinfo. Harbor reads its groups from it.
@@ -110,13 +111,14 @@ The log that prints these steps says what these stand for:
 Set `keycloakSetup.enabled: false` for a Keycloak you manage yourself, and make the settings above by hand. In the Keycloak admin console, realm `otterscale` by default:
 
 1. **Clients** > the dashboard client (`otterscale-dashboard`) > **Client scopes** > `otterscale-dashboard-dedicated` > `roles-mapper`: set **Client ID** to the dashboard client, and save.
+2. In the same client, **Client scopes** > **Add client scope**: check `kc-admin-api`, **Add** > **Default**.
 
 With Harbor, also:
 
-2. In the same dedicated scope, **Add mapper** > **By configuration** > **User Client Role**: name `harbor-roles-mapper`, **Client ID** the dashboard client, **Token Claim Name** `harbor_roles`, **Claim JSON Type** `String`, **Multivalued** on, **Add to access token** and **Add to token introspection** on, **Add to ID token**, **Add to userinfo** and **Add to lightweight access token** off.
-3. **Clients** > the Harbor client (`otterscale-harbor`) > **Client scopes** > `otterscale-harbor-dedicated`: add the same mapper, but with **Add to ID token** and **Add to userinfo** on too.
-4. **Clients** > the dashboard client > **Roles** > **Create role**: the value of `harborOIDC.adminGroup`.
-5. **Groups** > the group of that name > **Role mapping** > **Assign role** > **Client roles**: the role of step 4.
+3. In the dashboard client's dedicated scope, **Add mapper** > **By configuration** > **User Client Role**: name `harbor-roles-mapper`, **Client ID** the dashboard client, **Token Claim Name** `harbor_roles`, **Claim JSON Type** `String`, **Multivalued** on, **Add to access token** and **Add to token introspection** on, **Add to ID token**, **Add to userinfo** and **Add to lightweight access token** off.
+4. **Clients** > the Harbor client (`otterscale-harbor`) > **Client scopes** > `otterscale-harbor-dedicated`: add the same mapper, but with **Add to ID token** and **Add to userinfo** on too.
+5. **Clients** > the dashboard client > **Roles** > **Create role**: the value of `harborOIDC.adminGroup`.
+6. **Groups** > the group of that name > **Role mapping** > **Assign role** > **Client roles**: the role of step 5.
 
 `files/keycloak-realm.json` has the exact values.
 
@@ -129,5 +131,6 @@ The first run on a realm from an earlier chart adds the client `otterscale-keycl
 - The roles claim loses the roles of other clients, such as `account`'s default roles (`manage-account`, `view-profile` and others). The server turns that claim into cluster groups, so `oidc:manage-account` and the like go away, and a role named `admin` under another client no longer makes its holders platform admins. Bindings made to those groups stop working.
 - Harbor reads its groups from `harbor_roles`, the dashboard client's roles, instead of Keycloak group names.
 - Members of the Harbor admin group are Harbor admins also when they use Harbor through the dashboard. Before, they were Harbor admins only when they logged in to Harbor directly.
+- The dashboard client gets the default client scope `kc-admin-api`, if it lacks it, as on a realm from before Keycloak 26.8.2, or has it as an optional one. The dashboard can then list users again in workspace members, cluster role bindings and cluster import, which showed no users until then.
 
 Users get the new claims at their next token, within the access token lifespan (5 minutes by default). Harbor reads its OIDC settings only at startup; the upgrade restarts harbor-core.

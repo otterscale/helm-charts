@@ -2,9 +2,11 @@
 {{- /*
 The settings the Job brings an existing realm to, taken from the realm this
 chart seeds a new Keycloak with, so the two cannot drift apart: every client
-role mapper (the roles claim and harbor_roles), and every client role each
-group holds (Harbor's admin role on its admin group). What the realm leaves
-out, such as Harbor's mappers without Harbor, the Job leaves out too.
+role mapper (the roles claim and harbor_roles), every client role each group
+holds (Harbor's admin role on its admin group), and the Admin API's client
+scope on each client that has it among its default scopes (the dashboard's,
+which Keycloak 26.8.2 gives to its own admin clients only). What the realm
+leaves out, such as Harbor's mappers without Harbor, the Job leaves out too.
 */ -}}
 {{- $realm := include "otterscale.keycloak.realm" . | fromJson }}
 {{- $name := printf "%s-setup" (include "otterscale.keycloak.fullname" .) }}
@@ -46,6 +48,14 @@ data:
     {{- range $role := $roles }}
     {{ join "\t" (list "group-role" $group.name $client $role) }}
     {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- /* The Job's own client is among them; it has the scope before the
+    plan runs, as it logs in, so its line only confirms it. */}}
+    {{- $adminApiScope := include "otterscale.keycloak.adminApiScope" . }}
+    {{- range $client := $realm.clients }}
+    {{- if has $adminApiScope ($client.defaultClientScopes | default list) }}
+    {{ join "\t" (list "admin-api-scope" $client.clientId) }}
     {{- end }}
     {{- end }}
 ---

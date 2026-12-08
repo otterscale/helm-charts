@@ -32,7 +32,7 @@
         "basic",
         "email",
         "service_account",
-        "kc-admin-api"
+        "{{ include "otterscale.keycloak.adminApiScope" . }}"
       ],
       "optionalClientScopes": [
         "address",

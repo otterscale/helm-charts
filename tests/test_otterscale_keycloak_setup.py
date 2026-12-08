@@ -75,6 +75,8 @@ def check_plan_is_the_realm_settings():
         ("mapper", DASHBOARD, "harbor-roles-mapper"),
         ("mapper", HARBOR, "harbor-roles-mapper"),
         ("group-role", "harbor_admin", DASHBOARD),
+        ("admin-api-scope", DASHBOARD),
+        ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
     ], plan
     assert plan[3] == ("group-role", "harbor_admin", DASHBOARD, "harbor_admin"), plan[3]
     for setting in plan[:3]:
@@ -86,12 +88,29 @@ def check_plan_is_the_realm_settings():
 
 def check_plan_follows_the_admin_group():
     plan = keycloak_setup_plan(render_otterscale("--set", "harborOIDC.adminGroup=registry-admins"))
-    assert plan[-1] == ("group-role", "registry-admins", DASHBOARD, "registry-admins"), plan
+    assert [s for s in plan if s[0] == "group-role"] == [
+        ("group-role", "registry-admins", DASHBOARD, "registry-admins")], plan
 
 
-def check_plan_without_harbor_is_the_roles_claim_only():
+def check_plan_without_harbor_has_no_harbor_settings():
     plan = keycloak_setup_plan(render_otterscale("--set", "harbor.enabled=false"))
-    assert [s[:3] for s in plan] == [("mapper", DASHBOARD, "roles-mapper")], plan
+    assert [s[:3] for s in plan] == [
+        ("mapper", DASHBOARD, "roles-mapper"),
+        ("admin-api-scope", DASHBOARD),
+        ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
+    ], plan
+
+
+def check_plan_gives_the_admin_api_scope_where_the_realm_does():
+    # A realm from an earlier chart lacks the scope on the dashboard client,
+    # which then gets 401 from the Admin API on Keycloak 26.8.2.
+    d = render_otterscale()
+    realm = keycloak_realm(d, RELEASE)
+    want = [c["clientId"] for c in realm["clients"]
+            if KEYCLOAK_SETUP_ADMIN_API_SCOPE in c.get("defaultClientScopes", [])]
+    got = [s[1] for s in keycloak_setup_plan(d) if s[0] == "admin-api-scope"]
+    assert DASHBOARD in want, want
+    assert got == want, (got, want)
 
 
 def keycloak_setup_container(docs, job=KEYCLOAK_SETUP):
@@ -248,7 +267,8 @@ def check_readme_steps_make_the_client_the_chart_expects():
 if __name__ == "__main__":
     run([check_job_runs_on_install_and_upgrade, check_switch_turns_the_job_off, check_no_job_without_keycloak,
          check_plan_is_the_realm_settings, check_plan_follows_the_admin_group,
-         check_plan_without_harbor_is_the_roles_claim_only, check_job_uses_keycloaks_image_service_and_admin,
+         check_plan_without_harbor_has_no_harbor_settings, check_plan_gives_the_admin_api_scope_where_the_realm_does,
+         check_job_uses_keycloaks_image_service_and_admin,
          check_failure_names_the_log_to_read, check_realm_has_the_setup_client,
          check_setup_client_secret_outlives_its_release, check_no_setup_client_without_the_job,
          check_job_gets_the_client_secret, check_job_makes_the_client_the_realm_has, check_job_prints_the_readme_steps,
