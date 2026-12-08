@@ -2,7 +2,7 @@ apiVersion: v2
 name: otterscale-agent
 description: A Helm chart for otterscale-agent
 type: application
-version: 1.2.6
+version: 1.2.7
 # renovate: image=ghcr.io/otterscale/otterscale
 appVersion: v1.6.2
 annotations:
