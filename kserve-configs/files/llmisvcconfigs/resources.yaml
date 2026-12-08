@@ -326,7 +326,7 @@ spec:
             fieldPath: metadata.namespace
       - name: SSL_CERT_DIR
         value: /var/run/kserve/tls:/var/run/secrets/kubernetes.io/serviceaccount:/etc/pki/tls/certs
-      image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.0.0
+      image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.1.0
       imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
@@ -739,7 +739,7 @@ spec:
             fieldPath: metadata.namespace
       - name: SSL_CERT_DIR
         value: /var/run/kserve/tls:/var/run/secrets/kubernetes.io/serviceaccount:/etc/pki/tls/certs
-      image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.0.0
+      image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.1.0
       imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
@@ -1371,7 +1371,7 @@ spec:
         value: /var/cache/vllm/vllm
       - name: FLASHINFER_WORKSPACE_BASE
         value: /var/cache/vllm/flashinfer
-      image: docker.io/vllm/vllm-openai:v0.31.0
+      image: docker.io/vllm/vllm-openai:v0.35.0
       imagePullPolicy: IfNotPresent
       lifecycle:
         preStop:
@@ -1493,7 +1493,7 @@ spec:
             fieldPath: status.podIP
       - name: SSL_CERT_DIR
         value: /var/run/kserve/tls:/var/run/secrets/kubernetes.io/serviceaccount:/etc/pki/tls/certs
-      image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.0.0
+      image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.1.0
       imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
@@ -1820,7 +1820,7 @@ spec:
         value: /var/cache/vllm/vllm
       - name: FLASHINFER_WORKSPACE_BASE
         value: /var/cache/vllm/flashinfer
-      image: docker.io/vllm/vllm-openai:v0.31.0
+      image: docker.io/vllm/vllm-openai:v0.35.0
       imagePullPolicy: IfNotPresent
       lifecycle:
         preStop:
@@ -1942,7 +1942,7 @@ spec:
             fieldPath: status.podIP
       - name: SSL_CERT_DIR
         value: /var/run/kserve/tls:/var/run/secrets/kubernetes.io/serviceaccount:/etc/pki/tls/certs
-      image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.0.0
+      image: ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.1.0
       imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
@@ -2030,7 +2030,7 @@ metadata:
 spec:
   template:
     containers:
-    - image: docker.io/vllm/vllm-omni:v0.30.0
+    - image: docker.io/vllm/vllm-omni:v0.34.0
       name: main
       securityContext:
         allowPrivilegeEscalation: false
@@ -3242,7 +3242,7 @@ spec:
           value: /var/cache/vllm/vllm
         - name: FLASHINFER_WORKSPACE_BASE
           value: /var/cache/vllm/flashinfer
-        image: docker.io/vllm/vllm-openai:v0.31.0
+        image: docker.io/vllm/vllm-openai:v0.35.0
         imagePullPolicy: IfNotPresent
         lifecycle:
           preStop:
@@ -3602,7 +3602,7 @@ spec:
           value: /var/cache/vllm/vllm
         - name: FLASHINFER_WORKSPACE_BASE
           value: /var/cache/vllm/flashinfer
-        image: docker.io/vllm/vllm-openai:v0.31.0
+        image: docker.io/vllm/vllm-openai:v0.35.0
         imagePullPolicy: IfNotPresent
         lifecycle:
           preStop:
@@ -4207,7 +4207,7 @@ spec:
           env:
           - name: SSL_CERT_DIR
             value: /var/run/kserve/tls:/var/run/secrets/kubernetes.io/serviceaccount:/etc/pki/tls/certs
-          image: ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.0.0
+          image: ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.1.0
           imagePullPolicy: IfNotPresent
           lifecycle:
             preStop:
@@ -4706,7 +4706,7 @@ spec:
               value: /tmp/hf
             - name: DO_NOT_TRACK
               value: "1"
-            image: docker.io/vllm/vllm-openai-cpu:v0.23.0@sha256:89e1fbe829038b1a560601990c8ec89625c622a969fcbc8f10ce48b6139795be
+            image: docker.io/vllm/vllm-openai-cpu:v0.35.0@sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710
             imagePullPolicy: IfNotPresent
             name: main
             ports:
