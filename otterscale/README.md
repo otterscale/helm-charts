@@ -38,7 +38,7 @@ kubectl -n otterscale-system logs job/otterscale-keycloak-setup
 
 The usual reasons:
 
-- **Keycloak does not answer** within `keycloakSetup.waitSeconds` (600 by default). The Job waits for Keycloak, and tries again when Keycloak stops answering mid-run, as it does while an upgrade replaces its pod. Helm's `--timeout` must be longer than `waitSeconds`, or Helm gives up first and reports only a timeout.
+- **Keycloak does not answer** within `keycloakSetup.waitSeconds` (600 by default). The Job waits for Keycloak, and tries again when Keycloak stops answering mid-run, as it does while an upgrade replaces its pod. The Job may run up to `waitSeconds` + 300 seconds (its `activeDeadlineSeconds`), 15 minutes by default. Give Helm a `--timeout` longer than that, or Helm gives up first and reports only a timeout: Helm's default, 5m, is shorter than the default `waitSeconds`.
 - **Neither the client nor the admin can log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.

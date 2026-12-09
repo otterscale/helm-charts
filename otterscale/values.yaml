@@ -147,8 +147,10 @@ keycloakRealm:
 keycloakSetup:
   # false = for a Keycloak you manage yourself; make the settings by hand.
   enabled: true
-  # How long to wait for Keycloak to answer. Helm's --timeout must be longer,
-  # or Helm gives up first without the job's reason.
+  # How long to wait for Keycloak to answer. The Job may run up to
+  # waitSeconds + 300 seconds, so give Helm a --timeout longer than that, or
+  # Helm gives up first without the job's reason. Helm's default --timeout,
+  # 5m, is shorter than the default here.
   waitSeconds: 600
   resources: {}
 
