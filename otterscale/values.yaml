@@ -136,8 +136,10 @@ keycloakRealm:
 # A Job on every install and upgrade that brings an existing realm to the
 # settings files/keycloak-realm.json seeds a new one with, which keycloakRealm
 # cannot reach once the realm exists: the roles claim takes only the dashboard
-# client's roles and, with Harbor, harbor_roles and Harbor's admin role. It
-# changes only what differs. When it cannot, the install or upgrade fails.
+# client's roles; the dashboard client has the default client scope
+# kc-admin-api, moved out of its optional ones when it is there; and, with
+# Harbor, harbor_roles and Harbor's admin role. It changes only what differs.
+# When it cannot, the install or upgrade fails.
 # Logs in as the realm's client otterscale-keycloak-setup, which it makes with
 # the admin password when missing. Runs only with keycloak.enabled. See
 # "Keycloak setup job" in README.md for what it sets, how it logs in, its
