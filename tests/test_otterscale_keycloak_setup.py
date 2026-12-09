@@ -121,11 +121,28 @@ def keycloak_setup_env(docs, job=KEYCLOAK_SETUP):
     return {e["name"]: e for e in keycloak_setup_container(docs, job)["env"]}
 
 
+def keycloak_setup_keycloak_container(docs):
+    return container(find(docs, "StatefulSet", f"{RELEASE}-keycloak")["spec"]["template"]["spec"], "keycloak")
+
+
+def check_default_keycloak_makes_the_admin_api_scope():
+    # Keycloak makes the kc-admin-api client scope in every realm from 26.8.2
+    # on ("Migrating to 26.8.2" in its upgrading guide). The Job fails on a
+    # realm without it, and it runs on every install and upgrade.
+    d = render_otterscale()
+    job, keycloak = keycloak_setup_container(d)["image"], keycloak_setup_keycloak_container(d)["image"]
+    assert job == keycloak, (job, keycloak)
+    repository, tag = job.rsplit(":", 1)
+    assert repository == "quay.io/keycloak/keycloak", job
+    assert tuple(int(n) for n in tag.split(".")) >= (26, 8, 2), tag
+
+
 def check_job_uses_keycloaks_image_service_and_admin():
-    d = render_otterscale("--set", "keycloak.image.tag=26.8.2")
+    # A tag that is not the default, to see both follow keycloak.image.
+    d = render_otterscale("--set", "keycloak.image.tag=26.9.0")
     c = keycloak_setup_container(d)
-    keycloak = container(find(d, "StatefulSet", f"{RELEASE}-keycloak")["spec"]["template"]["spec"], "keycloak")
-    assert c["image"] == keycloak["image"] == "quay.io/keycloak/keycloak:26.8.2", (c["image"], keycloak["image"])
+    keycloak = keycloak_setup_keycloak_container(d)
+    assert c["image"] == keycloak["image"] == "quay.io/keycloak/keycloak:26.9.0", (c["image"], keycloak["image"])
     env = keycloak_setup_env(d)
     service = find(d, "Service", f"{RELEASE}-keycloak-http")
     assert 80 in [p["port"] for p in service["spec"]["ports"]], service["spec"]["ports"]
@@ -268,7 +285,7 @@ if __name__ == "__main__":
     run([check_job_runs_on_install_and_upgrade, check_switch_turns_the_job_off, check_no_job_without_keycloak,
          check_plan_is_the_realm_settings, check_plan_follows_the_admin_group,
          check_plan_without_harbor_has_no_harbor_settings, check_plan_gives_the_admin_api_scope_where_the_realm_does,
-         check_job_uses_keycloaks_image_service_and_admin,
+         check_default_keycloak_makes_the_admin_api_scope, check_job_uses_keycloaks_image_service_and_admin,
          check_failure_names_the_log_to_read, check_realm_has_the_setup_client,
          check_setup_client_secret_outlives_its_release, check_no_setup_client_without_the_job,
          check_job_gets_the_client_secret, check_job_makes_the_client_the_realm_has, check_job_prints_the_readme_steps,

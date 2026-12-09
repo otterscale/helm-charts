@@ -206,6 +206,9 @@ valkey:
 
 keycloak:
   enabled: true
+  # keycloakSetup needs 26.8.2: the subchart's 26.8.1 has no kc-admin-api scope.
+  image:
+    tag: "26.8.2"
   podLabels: {}
 
   http:

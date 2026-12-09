@@ -13,7 +13,7 @@ Keycloak imports `files/keycloak-realm.json` only when the realm does not exist 
   - A `harbor-roles-mapper` on the Harbor client writes the same claim to the ID token, the access token and userinfo. Harbor reads its groups from it.
   - The dashboard client has a role named after `harborOIDC.adminGroup` (`harbor_admin` by default), and the top-level group of that name holds it. Holders of that role are Harbor admins.
 
-The Job checks each setting first and changes only what differs, so it changes nothing on a realm that already has them. It leaves everything else alone. The one thing it removes is `kc-admin-api` from a client's optional client scopes, when it moves it to the default ones. It uses Keycloak's own image.
+The Job checks each setting first and changes only what differs, so it changes nothing on a realm that already has them. It leaves everything else alone. The one thing it removes is `kc-admin-api` from a client's optional client scopes, when it moves it to the default ones. It uses Keycloak's own image, and needs Keycloak 26.8.2 or later, which `keycloak.image.tag` sets by default: an earlier Keycloak has no `kc-admin-api` client scope, and the Job fails when it finds none.
 
 Names on this page that start with `<release>-keycloak` are for a release whose name does not contain `keycloak`. For one that does, read `<release>` in place of `<release>-keycloak`: its Job is `<release>-setup`.
 
