@@ -15,6 +15,8 @@ Keycloak imports `files/keycloak-realm.json` only when the realm does not exist 
 
 The Job checks each setting first and changes only what differs, so it changes nothing on a realm that already has them. It leaves everything else alone. The one thing it removes is `kc-admin-api` from a client's optional client scopes, when it moves it to the default ones. It uses Keycloak's own image.
 
+Names on this page that start with `<release>-keycloak` are for a release whose name does not contain `keycloak`. For one that does, read `<release>` in place of `<release>-keycloak`: its Job is `<release>-setup`.
+
 The Job logs in as a client of the realm made for it, `otterscale-keycloak-setup`, with the secret in the Secret `<release>-keycloak-setup-client-secret` (key `client-secret`). The chart generates that secret when it first makes the Secret, and keeps it after that. Helm does not delete the Secret: it stays through a rollback to a chart version without it, through turning `keycloakSetup.enabled` off, and after an uninstall, so that the secret keeps matching the client in Keycloak. Delete it by hand after an uninstall when the Keycloak is gone too. The client has a service account only, and needs:
 
 - these roles of `realm-management`: `manage-clients` to find the clients and add the role, `manage-users` to find or add the group, both to give the group the role, and `manage-realm` to add or change mappers (Keycloak 26.8.2 takes it for that);
