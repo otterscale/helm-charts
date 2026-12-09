@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from render import (  # noqa: E402
-    container, find, keycloak_client, keycloak_realm, render, render_otterscale, run,
+    container, find, keycloak_client, keycloak_realm, render, render_otterscale, run, template,
     OTTERSCALE_CHART as CHART, OTTERSCALE_DASHBOARD_CLIENT as DASHBOARD, OTTERSCALE_HARBOR_CLIENT as HARBOR,
     OTTERSCALE_NAMESPACE as NS, OTTERSCALE_RELEASE as RELEASE, OTTERSCALE_REQUIRED as REQUIRED,
 )
@@ -170,6 +170,20 @@ def check_failure_names_the_log_to_read():
         assert command["value"] == f"kubectl -n {ns} logs job/{job}", command
 
 
+def check_wait_seconds_is_a_positive_whole_number():
+    # The script counts down from it in bash arithmetic, which stops on
+    # anything else in its first second, before it can log why.
+    for bad in ("10m", "0", "-5", "1.5", ""):
+        r = template(RELEASE, CHART, NS, *REQUIRED, "--set", f"keycloakSetup.waitSeconds={bad}")
+        assert r.returncode != 0 and "keycloakSetup.waitSeconds" in r.stderr, (bad, r.stderr[:300])
+    # Not validated without the Job: nothing reads it then.
+    render_otterscale("--set", "keycloakSetup.waitSeconds=10m", "--set", "keycloakSetup.enabled=false")
+    d = render_otterscale("--set", "keycloakSetup.waitSeconds=900")
+    assert keycloak_setup_env(d)["KEYCLOAK_WAIT_SECONDS"]["value"] == "900"
+    # The Job's own deadline is a backstop past the script's.
+    assert find(d, "Job", KEYCLOAK_SETUP)["spec"]["activeDeadlineSeconds"] == 1200
+
+
 def keycloak_setup_mounted(docs, env_name):
     """The ConfigMap file the Job's env_name names: its path must be where the
     ConfigMap is mounted, and the key must be in it."""
@@ -286,7 +300,8 @@ if __name__ == "__main__":
          check_plan_is_the_realm_settings, check_plan_follows_the_admin_group,
          check_plan_without_harbor_has_no_harbor_settings, check_plan_gives_the_admin_api_scope_where_the_realm_does,
          check_default_keycloak_makes_the_admin_api_scope, check_job_uses_keycloaks_image_service_and_admin,
-         check_failure_names_the_log_to_read, check_realm_has_the_setup_client,
+         check_failure_names_the_log_to_read, check_wait_seconds_is_a_positive_whole_number,
+         check_realm_has_the_setup_client,
          check_setup_client_secret_outlives_its_release, check_no_setup_client_without_the_job,
          check_job_gets_the_client_secret, check_job_makes_the_client_the_realm_has, check_job_prints_the_readme_steps,
          check_job_names_what_the_steps_placeholders_stand_for, check_readme_steps_make_the_client_the_chart_expects])
