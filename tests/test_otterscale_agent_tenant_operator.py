@@ -45,21 +45,24 @@ def groups_schema(d):
 def check_groups_list():
     groups = groups_schema(docs())
     assert groups["type"] == "array", groups
-    # A list-map keyed by name: the API server rejects a name listed twice.
+    # A list-map keyed by subject: the API server rejects a subject listed twice.
     assert groups["x-kubernetes-list-type"] == "map", groups
-    assert groups["x-kubernetes-list-map-keys"] == ["name"], groups
+    assert groups["x-kubernetes-list-map-keys"] == ["subject"], groups
     # Without a bound the API server estimates the CEL rule below too costly
     # and refuses the CRD.
     assert groups["maxItems"] == 256, groups
-    assert groups["items"]["required"] == ["name", "role"], groups["items"]
+    assert groups["items"]["required"] == ["role", "subject"], groups["items"]
 
 
-def check_group_name():
-    name = groups_schema(docs())["items"]["properties"]["name"]
-    assert name["type"] == "string", name
-    assert name["minLength"] == 1, name
-    assert name["maxLength"] == 255, name
-    rules = [v["rule"] for v in name["x-kubernetes-validations"]]
+def check_group_subject():
+    # The group's identity is its subject, as a member's is.
+    properties = groups_schema(docs())["items"]["properties"]
+    assert sorted(properties) == ["role", "subject"], sorted(properties)
+    subject = properties["subject"]
+    assert subject["type"] == "string", subject
+    assert subject["minLength"] == 1, subject
+    assert subject["maxLength"] == 255, subject
+    rules = [v["rule"] for v in subject["x-kubernetes-validations"]]
     assert rules == ["self == self.trim()"], rules
 
 
@@ -90,5 +93,5 @@ def check_image_only_change_to_deployment():
 
 
 if __name__ == "__main__":
-    run([check_groups_list, check_group_name, check_group_role,
+    run([check_groups_list, check_group_subject, check_group_role,
          check_objects_as_generated, check_image_only_change_to_deployment])
