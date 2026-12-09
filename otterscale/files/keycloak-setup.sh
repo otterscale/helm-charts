@@ -175,7 +175,7 @@ add_admin_api_scope() {
 	if grep -qxF "$scope" <<<"$optional"; then
 		must "remove optional client scope $scope from client $client" "$kcadm" delete \
 			"clients/$cid/optional-client-scopes/$scope_id" </dev/null >/dev/null || exit 1
-		log "client $client: removed $scope from its optional client scopes, where it has no effect, to make it a default one"
+		log "client $client: removed $scope from its optional client scopes, where it reaches a token only when the request asks for it, to make it a default one"
 	fi
 	must "add client scope $scope to client $client" "$kcadm" update \
 		"clients/$cid/default-client-scopes/$scope_id" </dev/null >/dev/null || exit 1
