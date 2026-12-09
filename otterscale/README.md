@@ -48,7 +48,7 @@ After fixing the cause, run the upgrade again.
 ### Making the setup client by hand
 
 <!-- keycloak-setup-manual-steps:begin -->
-Make the client `otterscale-keycloak-setup` of the realm `otterscale` one of these two ways, then run the upgrade again. If the tool you upgrade with asks to roll back first, as aidpx does, roll back to the revision before the upgrade and then upgrade: the client's Secret stays through the rollback.
+If the tool you upgrade with asks to roll back first, as aidpx does, roll back before anything else: a rollback to a revision that has the client's Secret puts back the secret that revision had, undoing step A.4. Then make the client `otterscale-keycloak-setup` of the realm `otterscale` one of these two ways, and run the upgrade again.
 
 The log that prints these steps says what these stand for:
 
