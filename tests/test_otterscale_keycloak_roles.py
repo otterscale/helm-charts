@@ -66,20 +66,21 @@ def check_harbor_roles_claim():
     # Harbor reads groups from one top-level claim, and from different tokens
     # by entry point: the dashboard's access token when the dashboard calls it,
     # its own ID token and userinfo when the user logs in to it directly.
-    realm = keycloak_roles_realm(render_otterscale())
-    want = {
-        DASHBOARD: {"id.token.claim": "false", "access.token.claim": "true", "userinfo.token.claim": "false"},
-        HARBOR: {"id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true"},
-    }
-    for client_id, flags in want.items():
-        mappers = keycloak_roles_mappers(keycloak_client(realm, client_id), ROLES_CLAIM)
-        assert len(mappers) == 1, (client_id, mappers)
-        m = mappers[0]
-        assert m["protocolMapper"] == CLIENT_ROLE_MAPPER, m
-        assert m["config"].get("usermodel.clientRoleMapping.clientId") == DASHBOARD, m
-        assert m["config"].get("multivalued") == "true", m
-        assert m["config"].get("jsonType.label") == "String", m
-        assert keycloak_roles_flags(m) == flags, (client_id, m)
+    for extra, dashboard in (([], DASHBOARD), (["--set", "keycloakRealm.clients.dashboard.id=hub"], "hub")):
+        realm = keycloak_roles_realm(render_otterscale(*extra))
+        want = {
+            dashboard: {"id.token.claim": "false", "access.token.claim": "true", "userinfo.token.claim": "false"},
+            HARBOR: {"id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true"},
+        }
+        for client_id, flags in want.items():
+            mappers = keycloak_roles_mappers(keycloak_client(realm, client_id), ROLES_CLAIM)
+            assert len(mappers) == 1, (extra, client_id, mappers)
+            m = mappers[0]
+            assert m["protocolMapper"] == CLIENT_ROLE_MAPPER, m
+            assert m["config"].get("usermodel.clientRoleMapping.clientId") == dashboard, (extra, m)
+            assert m["config"].get("multivalued") == "true", m
+            assert m["config"].get("jsonType.label") == "String", m
+            assert keycloak_roles_flags(m) == flags, (extra, client_id, m)
 
 
 def check_dashboard_token_has_no_keycloak_groups():
@@ -92,15 +93,18 @@ def check_dashboard_token_has_no_keycloak_groups():
 
 
 def check_harbor_admin_client_role():
-    for extra, group in (([], "harbor_admin"), (["--set", "harborOIDC.adminGroup=registry-admins"], "registry-admins")):
+    for extra, group, dashboard in (
+            ([], "harbor_admin", DASHBOARD),
+            (["--set", "harborOIDC.adminGroup=registry-admins"], "registry-admins", DASHBOARD),
+            (["--set", "keycloakRealm.clients.dashboard.id=hub"], "harbor_admin", "hub")):
         d = render_otterscale(*extra)
         realm = keycloak_roles_realm(d)
-        roles = [r["name"] for r in realm["roles"]["client"][DASHBOARD]]
+        roles = [r["name"] for r in realm["roles"]["client"][dashboard]]
         assert sorted(roles) == sorted(["admin", group]), (extra, roles)
         groups = [g for g in realm["groups"] if g["path"] == f"/{group}"]
         assert len(groups) == 1, (extra, realm["groups"])
         assert groups[0]["name"] == group, groups[0]
-        assert groups[0].get("clientRoles") == {DASHBOARD: [group]}, (extra, groups[0])
+        assert groups[0].get("clientRoles") == {dashboard: [group]}, (extra, groups[0])
         admin = [u for u in realm["users"] if u["username"] == "admin"][0]
         assert admin["groups"] == [f"/{group}"], (extra, admin)
         assert keycloak_roles_harbor_config(d)["oidc_admin_group"] == group, extra
@@ -113,14 +117,20 @@ def check_admin_group_is_not_admin():
     assert r.returncode != 0 and "harborOIDC.adminGroup" in r.stderr, r.stderr[:300]
     r = template(RELEASE, CHART, NS, *REQUIRED, "--set", "harborOIDC.adminGroup=admin", "--set", "harbor.enabled=false")
     assert r.returncode == 0, f"no Harbor, no Harbor admin role: {r.stderr[:300]}"
+    r = template(RELEASE, CHART, NS, *REQUIRED, "--set", "harborOIDC.adminGroup=admin",
+                 "--set", "keycloak.enabled=false")
+    assert r.returncode == 0, f"no Keycloak from this chart, no realm to make the role in: {r.stderr[:300]}"
 
 
 def check_harbor_reads_harbor_roles():
-    d = render_otterscale()
-    config = keycloak_roles_harbor_config(d)
-    assert config["oidc_groups_claim"] == ROLES_CLAIM, config
-    assert config["oidc_client_id"] == HARBOR, config
-    keycloak_client(keycloak_roles_realm(d), HARBOR)
+    # harborOIDC.groupsClaim is a value of earlier charts that a values file
+    # may still carry: it is ignored.
+    for extra in ([], ["--set", "harborOIDC.groupsClaim=groups"]):
+        d = render_otterscale(*extra)
+        config = keycloak_roles_harbor_config(d)
+        assert config["oidc_groups_claim"] == ROLES_CLAIM, (extra, config)
+        assert config["oidc_client_id"] == HARBOR, (extra, config)
+        keycloak_client(keycloak_roles_realm(d), HARBOR)
 
 
 def check_harbor_core_restarts_on_every_render():
