@@ -146,7 +146,7 @@ def check_job_uses_keycloaks_image_service_and_admin():
 
 
 def check_failure_names_the_log_to_read():
-    # Helm and aidpx report only that the Job failed; the reason is in its log.
+    # Helm reports only that the Job failed; the reason is in its log.
     for release, ns in ((RELEASE, NS), ("hub", "hub-system")):
         job = f"{release}-keycloak-setup"
         command = keycloak_setup_env(render(release, CHART, ns, *REQUIRED), job)["KEYCLOAK_SETUP_LOG_COMMAND"]
@@ -185,7 +185,7 @@ def check_realm_has_the_setup_client():
 
 def check_setup_client_secret_outlives_its_release():
     # It holds what the client in Keycloak has, maybe put there by hand. A
-    # rollback to a chart without it, aidpx's advice when an upgrade fails,
+    # rollback to a chart without it, a usual step after a failed upgrade,
     # would delete it otherwise, and the next render make one Keycloak does
     # not know.
     secret = find(render_otterscale(), "Secret", KEYCLOAK_SETUP_CLIENT_SECRET)

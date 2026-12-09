@@ -28,7 +28,7 @@ The Job stays until the next install or upgrade, and its log (see below) shows w
 
 ### When it fails
 
-Helm waits for the Job, and the install or upgrade fails when the Job fails. Helm, and tools that run it such as aidpx, report only that the Job failed; the reason is in the Job's log. Its last lines name the step that failed and why:
+Helm waits for the Job, and the install or upgrade fails when the Job fails. Helm, and tools that run it, report only that the Job failed; the reason is in the Job's log. Its last lines name the step that failed and why:
 
 ```sh
 kubectl -n <namespace> logs job/<release>-keycloak-setup
@@ -48,7 +48,7 @@ After fixing the cause, run the upgrade again.
 ### Making the setup client by hand
 
 <!-- keycloak-setup-manual-steps:begin -->
-If the tool you upgrade with asks to roll back first, as aidpx does, roll back before anything else: a rollback to a revision that has the client's Secret puts back the secret that revision had, undoing step A.4. Then make the client `otterscale-keycloak-setup` of the realm `otterscale` one of these two ways, and run the upgrade again.
+If the tool you upgrade with asks to roll back first, roll back before anything else: a rollback to a revision that has the client's Secret puts back the secret that revision had, undoing step A.4. Then make the client `otterscale-keycloak-setup` of the realm `otterscale` one of these two ways, and run the upgrade again.
 
 The log that prints these steps says what these stand for:
 
