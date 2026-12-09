@@ -9,6 +9,14 @@ which Keycloak 26.8.2 gives to its own admin clients only). What the realm
 leaves out, such as Harbor's mappers without Harbor, the Job leaves out too.
 */ -}}
 {{- $realm := include "otterscale.keycloak.realm" . | fromJson }}
+{{- /* fromJson reports a failure as a map with only an Error key; left alone,
+the Job would get an empty plan and no realm name. */ -}}
+{{- if hasKey $realm "Error" }}
+  {{- fail (printf "files/keycloak-realm.json is not valid JSON once the values are written into it: %s. A value it takes, such as a client id or secret under keycloakRealm, or harborOIDC.adminGroup, likely holds a double quote or a backslash" $realm.Error) }}
+{{- end }}
+{{- if not $realm.realm }}
+  {{- fail "files/keycloak-realm.json has no \"realm\": the Keycloak setup job needs the name of the realm it works on" }}
+{{- end }}
 {{- $name := printf "%s-setup" (include "otterscale.keycloak.fullname" .) }}
 apiVersion: v1
 kind: ConfigMap

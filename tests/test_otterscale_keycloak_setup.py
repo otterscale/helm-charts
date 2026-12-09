@@ -4,7 +4,9 @@ Keycloak realm to the settings files/keycloak-realm.json seeds a new one with:
 Job is given; what it does against Keycloak is in files/keycloak-setup.sh."""
 import json
 import os
+import shutil
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -111,6 +113,26 @@ def check_plan_gives_the_admin_api_scope_where_the_realm_does():
     got = [s[1] for s in keycloak_setup_plan(d) if s[0] == "admin-api-scope"]
     assert DASHBOARD in want, want
     assert got == want, (got, want)
+
+
+def check_realm_that_does_not_parse_fails_the_render():
+    # The plan and the realm's name come from the realm as parsed. One that
+    # does not parse used to give the Job an empty plan and no realm name.
+    r = template(RELEASE, CHART, NS, *REQUIRED, "--set-string", 'keycloakRealm.clients.dashboard.secret=ab"cd')
+    assert r.returncode != 0 and "is not valid JSON" in r.stderr, r.stderr[:300]
+    assert "keycloak-realm.json" in r.stderr, r.stderr[:300]
+    # No value can take the realm's name out of the file, so a copy of the
+    # chart with an edited file stands for a changed one.
+    with tempfile.TemporaryDirectory() as tmp:
+        chart = shutil.copytree(CHART, os.path.join(tmp, "otterscale"))
+        realm_file = os.path.join(chart, "files", "keycloak-realm.json")
+        with open(realm_file) as f:
+            text = f.read()
+        assert '"realm": "otterscale",' in text
+        with open(realm_file, "w") as f:
+            f.write(text.replace('"realm": "otterscale",', "", 1))
+        r = template(RELEASE, chart, NS, *REQUIRED)
+        assert r.returncode != 0 and 'has no "realm"' in r.stderr, r.stderr[:300]
 
 
 def keycloak_setup_container(docs, job=KEYCLOAK_SETUP):
@@ -299,6 +321,7 @@ if __name__ == "__main__":
     run([check_job_runs_on_install_and_upgrade, check_switch_turns_the_job_off, check_no_job_without_keycloak,
          check_plan_is_the_realm_settings, check_plan_follows_the_admin_group,
          check_plan_without_harbor_has_no_harbor_settings, check_plan_gives_the_admin_api_scope_where_the_realm_does,
+         check_realm_that_does_not_parse_fails_the_render,
          check_default_keycloak_makes_the_admin_api_scope, check_job_uses_keycloaks_image_service_and_admin,
          check_failure_names_the_log_to_read, check_wait_seconds_is_a_positive_whole_number,
          check_realm_has_the_setup_client,
