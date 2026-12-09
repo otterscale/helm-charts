@@ -17,6 +17,10 @@ jobs:
         with:
           python-version: "3.13"
       - run: python3 -m pip install pyyaml
-      # make test fetches prometheus-stack's subchart, which is not committed.
+      # make test fetches the subcharts of prometheus-stack and otterscale,
+      # which are not committed.
       - run: helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+      - run: helm repo add codecentric https://codecentric.github.io/helm-charts
+      - run: helm repo add harbor https://helm.goharbor.io
+      - run: helm repo add valkey https://valkey.io/valkey-helm/
       - run: make test

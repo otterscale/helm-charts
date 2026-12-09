@@ -107,6 +107,16 @@ app.kubernetes.io/component: frontend
 {{- end -}}
 {{- end -}}
 
+{{- /*
+The top-level token claim Keycloak writes the dashboard client's roles into
+and Harbor reads its groups from. Not a value: the realm and Harbor's settings
+must agree on it, and the server's roles claim cannot double as it, since
+Harbor reads only a top-level claim.
+*/ -}}
+{{- define "otterscale.harbor.rolesClaim" -}}
+harbor_roles
+{{- end -}}
+
 {{- define "otterscale.harbor.sectionName" -}}
 https-harbor
 {{- end -}}
@@ -124,6 +134,11 @@ dials an IP sends no SNI for Envoy to match one against.
 
 {{- define "otterscale.tunnel.externalURL" -}}
 {{- .Values.tunnel.externalURL -}}
+{{- end -}}
+
+{{- /* Keycloak's path prefix, without the trailing slash. */ -}}
+{{- define "otterscale.keycloak.relativePath" -}}
+{{- .Values.keycloak.http.relativePath | trimSuffix "/" -}}
 {{- end -}}
 
 {{- define "otterscale.tunnel.host" -}}
@@ -162,8 +177,125 @@ TCP
 {{- end -}}
 
 {{- define "otterscale.keycloak.realmURL" -}}
-{{- $relativePath := .Values.keycloak.http.relativePath | trimSuffix "/" -}}
-{{- printf "%s%s/realms/%s" (include "otterscale.externalURL" .) $relativePath .Values.keycloakRealm.name -}}
+{{- printf "%s%s/realms/%s" (include "otterscale.externalURL" .) (include "otterscale.keycloak.relativePath" .) .Values.keycloakRealm.name -}}
+{{- end -}}
+
+{{- /*
+The realm this chart seeds a new Keycloak with, as JSON. The setup Job takes
+the settings it brings an existing realm to from it too.
+*/ -}}
+{{- define "otterscale.keycloak.realm" -}}
+{{- tpl (.Files.Get "files/keycloak-realm.json") . -}}
+{{- end -}}
+
+{{- /* Keycloak reads its admin user from this ConfigMap. */ -}}
+{{- define "otterscale.keycloak.envConfigMapName" -}}
+{{- printf "%s-env" (include "otterscale.keycloak.fullname" .) -}}
+{{- end -}}
+
+{{- /* Keycloak reads its admin password from this Secret. */ -}}
+{{- define "otterscale.keycloak.adminSecretName" -}}
+{{- printf "%s-admin" (include "otterscale.keycloak.fullname" .) -}}
+{{- end -}}
+
+{{- /*
+The client of the realm the setup Job logs in as, with its service account
+only. Not a value: the realm, the Job and the steps in README.md to make it by
+hand must agree on it.
+*/ -}}
+{{- define "otterscale.keycloakSetup.clientId" -}}
+otterscale-keycloak-setup
+{{- end -}}
+
+{{- /* Keycloak's built-in client that holds a realm's admin roles. */ -}}
+{{- define "otterscale.keycloak.realmManagementClient" -}}
+realm-management
+{{- end -}}
+
+{{- /*
+The roles of the realm-management client that the setup client's service
+account holds, space-separated: the fewest the Job runs with on Keycloak
+26.8.2. Without manage-clients it cannot find a client, without manage-users a
+group, and without manage-realm it cannot add or change a mapper (Keycloak
+26.8.2 takes manage-realm for that).
+*/ -}}
+{{- define "otterscale.keycloakSetup.clientRoles" -}}
+manage-clients manage-realm manage-users
+{{- end -}}
+
+{{- /*
+The client scope a token must come from for Keycloak's Admin API (26.8.2 and
+later): a client without it in its scopes gets 401 for any request.
+*/ -}}
+{{- define "otterscale.keycloak.adminApiScope" -}}
+kc-admin-api
+{{- end -}}
+
+{{- /* The key of a Keycloak client's secret in the Secret that holds it. */ -}}
+{{- define "otterscale.keycloak.clientSecretKey" -}}
+client-secret
+{{- end -}}
+
+{{- define "otterscale.keycloakSetup.clientSecretName" -}}
+{{- printf "%s-setup-client-secret" (include "otterscale.keycloak.fullname" .) -}}
+{{- end -}}
+
+{{- define "otterscale.keycloakSetup.clientSecret" -}}
+{{- include "otterscale.credential" (dict "ctx" . "cache" "_cachedKeycloakSetupClientSecret"
+    "name" (include "otterscale.keycloakSetup.clientSecretName" .)
+    "key" (include "otterscale.keycloak.clientSecretKey" .)
+    "override" "" "length" 32) -}}
+{{- end -}}
+
+{{- /*
+Keycloak's admin console. The master realm's is at master/console/ under it,
+and another realm's at <realm>/console/.
+*/ -}}
+{{- define "otterscale.keycloak.consoleURL" -}}
+{{- printf "%s%s/admin/" (include "otterscale.externalURL" .) (include "otterscale.keycloak.relativePath" .) -}}
+{{- end -}}
+
+{{- /*
+The steps to make the setup client by hand: the part of README.md between the
+markers below, its only copy. The Job prints them when it cannot log in.
+*/ -}}
+{{- define "otterscale.keycloakSetup.manualStepsBegin" -}}
+<!-- keycloak-setup-manual-steps:begin -->
+{{- end -}}
+
+{{- define "otterscale.keycloakSetup.manualStepsEnd" -}}
+<!-- keycloak-setup-manual-steps:end -->
+{{- end -}}
+
+{{- /*
+README.md split at the markers, as a JSON list: the part before them, the
+steps, and the rest. Fails unless each marker is there once, begin first.
+*/ -}}
+{{- define "otterscale.keycloakSetup.readmeParts" -}}
+{{- $readme := .Files.Get "README.md" -}}
+{{- $begin := include "otterscale.keycloakSetup.manualStepsBegin" . -}}
+{{- $end := include "otterscale.keycloakSetup.manualStepsEnd" . -}}
+{{- $atBegin := splitList $begin $readme -}}
+{{- $atEnd := splitList $end (last $atBegin) -}}
+{{- if or (ne (len $atBegin) 2) (ne (len $atEnd) 2) (contains $end (first $atBegin)) -}}
+  {{- fail (printf "README.md must have %s once, then %s once, around the setup Job's manual steps" $begin $end) -}}
+{{- end -}}
+{{- list (first $atBegin) (first $atEnd) (last $atEnd) | toJson -}}
+{{- end -}}
+
+{{- define "otterscale.keycloakSetup.manualSteps" -}}
+{{- index (include "otterscale.keycloakSetup.readmeParts" . | fromJsonArray) 1 | trim -}}
+{{- end -}}
+
+{{- /*
+Where the steps are: README.md and the anchor GitHub gives the heading above
+them (lower case, punctuation but hyphens and underscores dropped, spaces to
+hyphens).
+*/ -}}
+{{- define "otterscale.keycloakSetup.manualStepsSource" -}}
+{{- $before := index (include "otterscale.keycloakSetup.readmeParts" . | fromJsonArray) 0 -}}
+{{- $heading := regexReplaceAll "^#+ " (regexFindAll "(?m)^#+ .*$" $before -1 | last) "" -}}
+{{- printf "README.md#%s" (regexReplaceAll "[^a-z0-9 _-]" (lower $heading) "" | replace " " "-") -}}
 {{- end -}}
 
 {{- define "otterscale.gateway.name" -}}
@@ -271,7 +403,7 @@ https-hci
 
 {{- define "otterscale.keycloak.adminPassword" -}}
 {{- include "otterscale.credential" (dict "ctx" . "cache" "_cachedKeycloakAdminPassword"
-    "name" (printf "%s-admin" (include "otterscale.keycloak.fullname" .))
+    "name" (include "otterscale.keycloak.adminSecretName" .)
     "key" "KC_BOOTSTRAP_ADMIN_PASSWORD"
     "override" .Values.keycloakRealm.auth.adminPassword "length" 10) -}}
 {{- end -}}
@@ -286,14 +418,14 @@ https-hci
 {{- define "otterscale.keycloak.dashboardClientSecret" -}}
 {{- include "otterscale.credential" (dict "ctx" . "cache" "_cachedDashboardClientSecret"
     "name" (printf "%s-dashboard-client-secret" (include "otterscale.keycloak.fullname" .))
-    "key" "client-secret"
+    "key" (include "otterscale.keycloak.clientSecretKey" .)
     "override" .Values.keycloakRealm.clients.dashboard.secret "length" 32) -}}
 {{- end -}}
 
 {{- define "otterscale.keycloak.harborClientSecret" -}}
 {{- include "otterscale.credential" (dict "ctx" . "cache" "_cachedHarborClientSecret"
     "name" (printf "%s-harbor-client-secret" (include "otterscale.keycloak.fullname" .))
-    "key" "client-secret"
+    "key" (include "otterscale.keycloak.clientSecretKey" .)
     "override" .Values.keycloakRealm.clients.harbor.secret "length" 32) -}}
 {{- end -}}
 

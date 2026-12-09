@@ -51,10 +51,15 @@ metrics:
     namespace: monitoring
     name: prometheus-stack-kube-prom-prometheus-tls
 
-# Binds cluster-admin to the listed users on THIS cluster. Empty = no binding.
+# Binds cluster-admin to the listed users and groups on THIS cluster. Both
+# empty = no binding. Each entry is the name Kubernetes sees: users are OIDC
+# subjects, groups are full group names, prefix included. A group is a client
+# role of the dashboard's Keycloak client, which the OtterScale server presents
+# as oidc:<client role>, so a client role ops-team is listed as oidc:ops-team.
 clusterAdmin:
   enabled: true
   users: []
+  groups: []
 
 # Read-only access granted to system:authenticated, so the dashboard can show
 # nodes and storage classes to any logged-in user.

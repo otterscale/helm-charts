@@ -1,5 +1,7 @@
 # Lets a non-admin see cluster-wide metrics in the OtterScale dashboard.
-# Bound to nobody; bind it per user or OIDC group (--group=oidc:<group>):
+# Bound to nobody; bind it per user, or per group as --group=oidc:<client role>
+# (a client role of the dashboard's Keycloak client, assigned to a Keycloak
+# group; a Keycloak group's own name matches nobody):
 #   kubectl create clusterrolebinding metrics-view-<name> \
 #     --clusterrole=otterscale:metrics-cluster-view --user=<OIDC subject>
 # Never bind system:authenticated: it includes every ServiceAccount.

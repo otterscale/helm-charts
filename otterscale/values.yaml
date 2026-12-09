@@ -112,7 +112,8 @@ dashboard:
 
 # Seeded into files/keycloak-realm.json. The subchart reads none of this.
 # Seeded ONCE: --import-realm skips a realm that already exists, so nothing here
-# reaches a realm that is already there. See externalURL.
+# reaches a realm that is already there. See externalURL. Only the few settings
+# keycloakSetup lists are brought to an existing realm.
 # Every password: empty = reuse on upgrade, else generate.
 keycloakRealm:
   name: otterscale
@@ -131,6 +132,23 @@ keycloakRealm:
     harbor:
       id: otterscale-harbor
       secret: ""
+
+# A Job on every install and upgrade that brings an existing realm to the
+# settings files/keycloak-realm.json seeds a new one with, which keycloakRealm
+# cannot reach once the realm exists: the roles claim takes only the dashboard
+# client's roles and, with Harbor, harbor_roles and Harbor's admin role. It
+# changes only what differs. When it cannot, the install or upgrade fails.
+# Logs in as the realm's client otterscale-keycloak-setup, which it makes with
+# the admin password when missing. Runs only with keycloak.enabled. See
+# "Keycloak setup job" in README.md for what it sets, how it logs in, its
+# failures, and the settings to make by hand without it.
+keycloakSetup:
+  # false = for a Keycloak you manage yourself; make the settings by hand.
+  enabled: true
+  # How long to wait for Keycloak to answer. Helm's --timeout must be longer,
+  # or Helm gives up first without the job's reason.
+  waitSeconds: 600
+  resources: {}
 
 keycloakPostgres:
   image:
@@ -153,8 +171,13 @@ harborOIDC:
   enabled: true
   scope: "openid,profile,email"
   autoOnboard: true
-  groupsClaim: "groups"
-  adminGroup: "harbor_admin" # members become Harbor admins
+  # Harbor reads its groups from the claim otterscale.harbor.rolesClaim names
+  # (templates/_helpers.tpl): the dashboard client's roles, the same names the
+  # server authorizes. A groupsClaim set here is ignored.
+  # Both a Keycloak group and a dashboard client role assigned to it; holders
+  # of the role become Harbor admins. Not "admin": that dashboard client role
+  # already makes its holders platform admins.
+  adminGroup: "harbor_admin"
   # INTERNAL WIRING: must match harbor.core.extraEnvVars.
   configSecretName: "otterscale-harbor-oidc-config"
 

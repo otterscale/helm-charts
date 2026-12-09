@@ -32,7 +32,7 @@
         "basic",
         "email",
         "service_account",
-        "kc-admin-api"
+        "{{ include "otterscale.keycloak.adminApiScope" . }}"
       ],
       "optionalClientScopes": [
         "address",
@@ -92,9 +92,29 @@
             "lightweight.claim": "false",
             "access.token.claim": "true",
             "claim.name": "resource_access.{{ .Values.keycloakRealm.clients.dashboard.id }}.roles",
+            "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
             "jsonType.label": "String"
           }
         }
+        {{- if .Values.harbor.enabled }},
+        {
+          "name": "harbor-roles-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "introspection.token.claim": "true",
+            "multivalued": "true",
+            "userinfo.token.claim": "false",
+            "id.token.claim": "false",
+            "lightweight.claim": "false",
+            "access.token.claim": "true",
+            "claim.name": "{{ include "otterscale.harbor.rolesClaim" . }}",
+            "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
+            "jsonType.label": "String"
+          }
+        }
+        {{- end }}
       ]
     }
     {{- if .Values.harbor.enabled }},
@@ -133,8 +153,41 @@
             "claim.name": "groups",
             "userinfo.token.claim": "true"
           }
+        },
+        {
+          "name": "harbor-roles-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "introspection.token.claim": "true",
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "lightweight.claim": "false",
+            "access.token.claim": "true",
+            "claim.name": "{{ include "otterscale.harbor.rolesClaim" . }}",
+            "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
+            "jsonType.label": "String"
+          }
         }
       ]
+    }
+    {{- end }}
+    {{- if .Values.keycloakSetup.enabled }},
+    {
+      "enabled": true,
+      "clientId": "{{ include "otterscale.keycloakSetup.clientId" . }}",
+      "description": "The otterscale chart's Keycloak setup job logs in as this client.",
+      "clientAuthenticatorType": "client-secret",
+      "secret": "{{ include "otterscale.keycloakSetup.clientSecret" . }}",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["{{ include "otterscale.keycloak.adminApiScope" . }}"]
     }
     {{- end }}
   ],
@@ -147,6 +200,14 @@
           "clientRole": true,
           "attributes": {}
         }
+        {{- if .Values.harbor.enabled }},
+        {
+          "name": "{{ .Values.harborOIDC.adminGroup }}",
+          "composite": false,
+          "clientRole": true,
+          "attributes": {}
+        }
+        {{- end }}
       ]
     }
   },
@@ -173,15 +234,28 @@
       "enabled": true,
       "serviceAccountClientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
       "clientRoles": {
-        "realm-management": ["view-users"]
+        "{{ include "otterscale.keycloak.realmManagementClient" . }}": ["view-users"]
       }
     }
+    {{- if .Values.keycloakSetup.enabled }},
+    {
+      "username": "service-account-{{ include "otterscale.keycloakSetup.clientId" . }}",
+      "enabled": true,
+      "serviceAccountClientId": "{{ include "otterscale.keycloakSetup.clientId" . }}",
+      "clientRoles": {
+        "{{ include "otterscale.keycloak.realmManagementClient" . }}": {{ include "otterscale.keycloakSetup.clientRoles" . | splitList " " | toJson }}
+      }
+    }
+    {{- end }}
   ],
   {{- if .Values.harbor.enabled }}
   "groups": [
     {
       "name": "{{ .Values.harborOIDC.adminGroup }}",
-      "path": "/{{ .Values.harborOIDC.adminGroup }}"
+      "path": "/{{ .Values.harborOIDC.adminGroup }}",
+      "clientRoles": {
+        "{{ .Values.keycloakRealm.clients.dashboard.id }}": ["{{ .Values.harborOIDC.adminGroup }}"]
+      }
     }
   ],
   {{- end }}
