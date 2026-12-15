@@ -65,6 +65,13 @@
   {{- fail "trustedCA.key must be set: it is the key inside the Secret holding the CA certificate" }}
 {{- end }}
 
+{{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled }}
+  {{- $wait := toString .Values.keycloakSetup.waitSeconds }}
+  {{- if not (regexMatch "^[1-9][0-9]*$" $wait) }}
+    {{- fail (printf "keycloakSetup.waitSeconds must be a positive whole number of seconds, got %q: the Keycloak setup job counts down from it, and stops at once on anything else" $wait) }}
+  {{- end }}
+{{- end }}
+
 {{- if .Values.harbor.enabled }}
   {{- if not .Values.harbor.externalURL }}
     {{- fail "harbor.externalURL must be set when harbor.enabled: it is the browser URL the Harbor OIDC redirect URIs and the harbor HTTPRoute hostname are built from" }}
@@ -79,6 +86,9 @@
   {{- end }}
   {{- if not .Values.harbor.existingSecretAdminPassword }}
     {{- fail "harbor.existingSecretAdminPassword must name the Secret this chart generates the admin password into" }}
+  {{- end }}
+  {{- if and .Values.keycloak.enabled (eq .Values.harborOIDC.adminGroup "admin") }}
+    {{- fail "harborOIDC.adminGroup must not be \"admin\": it also names the dashboard client role that makes Harbor admins, and the dashboard client's \"admin\" role already exists and makes its holders platform admins" }}
   {{- end }}
   {{- if and $trustedCA (not .Values.harbor.caBundleSecretName) }}
     {{- fail "harbor.caBundleSecretName must name the CA Secret too: harbor-core verifies Keycloak's certificate like the server and the dashboard do, and this deployment serves one they cannot verify from public roots alone" }}

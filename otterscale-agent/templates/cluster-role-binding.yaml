@@ -42,7 +42,7 @@ roleRef:
   kind: ClusterRole
   name: system:auth-delegator
   apiGroup: rbac.authorization.k8s.io
-{{- if and .Values.clusterAdmin.enabled .Values.clusterAdmin.users }}
+{{- if and .Values.clusterAdmin.enabled (or .Values.clusterAdmin.users .Values.clusterAdmin.groups) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -53,6 +53,11 @@ metadata:
 subjects:
   {{- range .Values.clusterAdmin.users }}
   - kind: User
+    name: {{ . | quote }}
+    apiGroup: rbac.authorization.k8s.io
+  {{- end }}
+  {{- range .Values.clusterAdmin.groups }}
+  - kind: Group
     name: {{ . | quote }}
     apiGroup: rbac.authorization.k8s.io
   {{- end }}
