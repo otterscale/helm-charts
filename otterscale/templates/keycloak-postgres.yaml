@@ -81,9 +81,11 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        {{- if not .Values.openshift.enabled }}
         runAsUser: 999
         runAsGroup: 999
         fsGroup: 999
+        {{- end }}
         seccompProfile:
           type: RuntimeDefault
       containers:

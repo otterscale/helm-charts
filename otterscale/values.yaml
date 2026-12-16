@@ -55,9 +55,18 @@ trustedCA:
   key: "ca.crt"
 
 openshift:
-  # Let the pods (fixed UIDs) use the SCC below.
+  # The server, the dashboard and the Keycloak PostgreSQL get no runAsUser,
+  # runAsGroup or fsGroup: the SCC of the namespace assigns them. The images
+  # must run as an arbitrary UID.
+  # The subcharts are not changed by this: Valkey and Keycloak take their IDs
+  # from their own values (valkey.podSecurityContext, valkey.securityContext,
+  # keycloak.podSecurityContext, keycloak.securityContext,
+  # keycloak.dbchecker.securityContext), set them to null there; Harbor has
+  # them in its templates, and the post-renderer in postrender/openshift takes
+  # them off (helm --post-renderer otterscale-openshift).
+  # The pods then run under restricted-v2, which every ServiceAccount may use:
+  # the chart binds no SCC.
   enabled: false
-  scc: nonroot-v2
 
 # Root secret for issuing agent join tokens. The registration endpoint is
 # unauthenticated, so without it any caller could claim any cluster.

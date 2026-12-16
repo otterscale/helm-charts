@@ -1,0 +1,14 @@
+# A Helm 4 post-renderer for OpenShift: it takes the fixed runAsUser and fsGroup off the pods of the
+# Harbor subchart, which has them in its templates and no value to turn them off. The subchart itself
+# stays as upstream ships it. Use it together with openshift.enabled=true:
+#
+#   helm plugin install <this directory>
+#   helm upgrade --install otterscale <chart> ... --post-renderer otterscale-openshift
+name: "otterscale-openshift"
+version: "1.0.0"
+type: postrenderer/v1
+apiVersion: v1
+runtime: subprocess
+runtimeConfig:
+  platformCommand:
+  - command: "${HELM_PLUGIN_DIR}/run.sh"

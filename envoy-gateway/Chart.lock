@@ -1,0 +1,15 @@
+dependencies:
+- name: gateway-helm
+  repository: oci://docker.io/envoyproxy
+  version: 1.10.0
+- name: gateway-crds-helm
+  repository: oci://docker.io/envoyproxy
+  version: 1.10.0
+- name: ai-gateway-crds-helm
+  repository: oci://docker.io/envoyproxy
+  version: 1.3.0
+- name: ai-gateway-helm
+  repository: oci://docker.io/envoyproxy
+  version: 1.3.0
+digest: sha256:029b5785d20151a868055cdc32bac2d4e2c74f7c321770986900bba55d6a8d07
+generated: "2026-12-08T18:17:12.571942281+08:00"

@@ -23,3 +23,5 @@
 .vscode/
 # chart-testing fixtures, not part of the released chart
 ci/
+# The post-renderer plugins, installed with helm plugin install, not part of the released chart
+postrender/

@@ -22,9 +22,11 @@ spec:
       serviceAccountName: {{ include "otterscale.server.fullname" . }}
       securityContext:
         runAsNonRoot: true
+        {{- if not .Values.openshift.enabled }}
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        {{- end }}
         seccompProfile:
           type: RuntimeDefault
       terminationGracePeriodSeconds: {{ .Values.server.terminationGracePeriodSeconds }}
