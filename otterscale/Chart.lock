@@ -1,12 +1,12 @@
 dependencies:
 - name: keycloakx
   repository: https://codecentric.github.io/helm-charts
-  version: 7.4.0
+  version: 7.4.1
 - name: valkey
   repository: https://valkey.io/valkey-helm/
   version: 0.12.1
 - name: harbor
   repository: https://helm.goharbor.io
-  version: 1.19.4
-digest: sha256:aef0e8e6869c8d4a32177a88966156152b82d8b8261d1bf33715092f128a0ca0
-generated: "2026-11-10T16:10:31.927023115+08:00"
+  version: 1.20.0
+digest: sha256:3fe4bffc3d7e54dc33f76863365d36b6d7ca26bb5f0e9c3b8d015c34aaebcb91
+generated: "2026-12-18T17:07:38.611912404Z"
