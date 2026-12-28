@@ -31,7 +31,7 @@ clean:
 	@rm -rf $(addprefix $(ROOT)/,$(addsuffix /charts,$(CHARTS)))
 	@echo "removed vendored charts/ directories"
 
-## test: render tests (needs helm and python3 with PyYAML)
+## test: render tests (needs what tests/README.md lists)
 test:
 	@ls $(ROOT)/prometheus-stack/charts/*.tgz >/dev/null 2>&1 || $(HELM) dependency build $(ROOT)/prometheus-stack
 	@ls $(ROOT)/otterscale/charts/*.tgz >/dev/null 2>&1 || $(HELM) dependency build $(ROOT)/otterscale

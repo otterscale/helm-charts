@@ -1,12 +1,12 @@
+import base64
 import datetime
-import json
+import hashlib
 import os
-import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+from keycloak_script import realm_state, run_script  # noqa: E402
 from render import (  # noqa: E402
     container, find, render, render_otterscale, run,
     OTTERSCALE_CHART as CHART, OTTERSCALE_NAMESPACE as NS, OTTERSCALE_RELEASE as RELEASE,
@@ -20,17 +20,6 @@ CHECK = "otterscale-group-check"
 
 def cleanup_pod(docs):
     return find(docs, "CronJob", CLEANUP)["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-
-
-def cleanup_scripts(docs):
-    pod = cleanup_pod(docs)
-    c = container(pod, "keycloak-group-cleanup")
-    folder, script = os.path.split(c["command"][-1])
-    assert c["command"][:-1] == ["/bin/bash"], c["command"]
-    volume = [m["name"] for m in c["volumeMounts"] if m["mountPath"] == folder]
-    config = [v["configMap"]["name"] for v in pod["volumes"] if [v["name"]] == volume]
-    assert len(config) == 1, pod["volumes"]
-    return find(docs, "ConfigMap", config[0])["data"], script
 
 
 def check_runs_once_a_day_and_never_twice_at_a_time():
@@ -63,6 +52,15 @@ def check_uses_the_setup_jobs_image_and_client_but_not_the_admin():
         assert e in theirs["env"], e
 
 
+def check_can_write_to_tmp_only():
+    pod = cleanup_pod(render_otterscale())
+    c = container(pod, "keycloak-group-cleanup")
+    assert c["securityContext"]["readOnlyRootFilesystem"] is True, c["securityContext"]
+    tmp = [m["name"] for m in c["volumeMounts"] if m["mountPath"] == "/tmp"]
+    assert len(tmp) == 1, c["volumeMounts"]
+    assert [v for v in pod["volumes"] if v["name"] == tmp[0] and "emptyDir" in v], pod["volumes"]
+
+
 def check_name_fits_a_cronjob():
     release = "a" * 45
     names = [d["metadata"]["name"] for d in render(release, CHART, NS, *REQUIRED) if d["kind"] == "CronJob"]
@@ -70,97 +68,75 @@ def check_name_fits_a_cronjob():
     assert all(len(n) <= 52 and not n.endswith("-") for n in names), names
 
 
-
 AD = "sAMAccountName,distinguishedName"
-KCADM = '''#!/usr/bin/env python3
-import json, os, sys
-here = os.path.dirname(os.path.abspath(__file__))
-args = sys.argv[1:]
-servers = json.load(open(here + "/servers.json"))
-def server(): return next(s for s in servers if s in open(here + "/copied").read())
-if args[1] == os.environ.get("REFUSE"): sys.exit("HTTP 403 Forbidden")
-if args[0] == "config": pass
-elif args[0] == "get" and "type=org.keycloak.storage.UserStorageProvider" in args:
-    print("\\n".join(f"id-{s},{s}" for s in servers))
-elif args[0] == "get" and any(a.startswith("parent=") for a in args):
-    s = next(a for a in args if a.startswith("parent=id-"))[len("parent=id-"):]
-    a = servers[s]["attributes"]
-    print(f'"user-{s}","user-attribute-ldap-mapper",,"email"')
-    print(f'"mapper-{s}","group-ldap-mapper",' + (f'"{a}"' if a else "") + ',"groups"')
-elif args[0] == "get" and args[1] in ("components", "groups") and "briefRepresentation=false" not in args: pass
-elif args[0] == "get" and args[1].startswith("components/"): print(json.dumps({"parentId": args[1]}))
-elif args[:2] == ["create", "groups"]: print("check-group")
-elif args[:2] == ["create", "components"]:
-    open(here + "/copied", "w").write(open(args[args.index("-f") + 1]).read()); print("check-mapper")
-elif args[0] == "create":
-    if servers[server()]["sync"] is None: sys.exit("UnknownError")
-    print(servers[server()]["sync"])
-elif args[0] == "get" and args[1] == "groups/check-group/children":
-    print(servers[server()]["groups"])
-elif args[0] == "get": print(open(here + "/groups").read())
-if args[0] in ("update", "delete"):
-    open(here + "/changes", "a").write(" ".join(args[:args.index("-r")]) + "\\n")
-'''
 
 
 def day(ago):
     return (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=ago)).isoformat()
 
 
-def printed(value, indent=""):
-    """JSON the way kcadm.sh prints it: a field on each line, a list on one."""
-    if isinstance(value, dict):
-        fields = [f"{indent}  {json.dumps(k)} : {printed(v, indent + '  ')}" for k, v in value.items()]
-        return "{\n" + ",\n".join(fields) + f"\n{indent}}}"
-    if isinstance(value, list):
-        return "[ " + ", ".join(printed(v, indent) for v in value) + " ]"
-    return json.dumps(value)
+def guid(label):
+    """The name Keycloak gives a group by its objectGUID."""
+    return base64.b64encode(hashlib.md5(label.encode()).digest()).decode()
 
 
 def server(*has, attributes=AD, added=None, failed=0, answers=True):
     result = {"added": len(has) if added is None else added, "failed": failed}
-    return {"groups": printed([{"name": n} for n in has]), "attributes": attributes,
-            "sync": printed(result) if answers else None}
+    config = {"group.name.ldap.attribute": ["objectGUID"], "mapped.group.attributes": [attributes]}
+    return {"config": {k: v for k, v in config.items() if v != [""]},
+            "groups": [guid(label) for label in has], "sync": result if answers else None}
 
 
-def group(name, since=None, subgroups=0, **attributes):
+def group(label, since=None, subgroups=0, **attributes):
     attributes = attributes or {"sAMAccountName": ["team, a"], "distinguishedName": ["CN=team"]}
     if since:
         attributes["missing-since"] = [since]
-    return {"id": f"0-{name}", "name": name, "subGroupCount": subgroups, "attributes": attributes}
+    return {"id": f"id-{label}", "name": guid(label), "path": f"/{guid(label)}", "subGroupCount": subgroups,
+            "attributes": attributes}
 
 
-def cleanup(servers, *groups, refuse="", status=0):
-    data, script = SCRIPTS
-    with tempfile.TemporaryDirectory() as tmp:
-        def write(name, text):
-            with open(os.path.join(tmp, name), "w") as f:
-                f.write(text)
-        for name in (script, "common.sh"):
-            text = data[name].replace("=/tmp/", f"={tmp}/").replace("/opt/keycloak/bin/kcadm.sh", f"{tmp}/kcadm")
-            write(name, text)
-        write("kcadm", KCADM)
-        os.chmod(os.path.join(tmp, "kcadm"), 0o755)
-        write("servers.json", json.dumps(servers))
-        write("groups", printed(list(groups)))
-        write("changes", "")
-        env = {"PATH": os.environ["PATH"], "KEYCLOAK_URL": "http://keycloak", "KEYCLOAK_REALM": "otterscale",
-               "KEYCLOAK_SETUP_CLIENT": "setup", "KC_CLI_CLIENT_SECRET": "secret", "REFUSE": refuse}
-        r = subprocess.run(["bash", os.path.join(tmp, script)], env=env, capture_output=True, text=True)
-        assert r.returncode == status and not r.stderr, (r.returncode, r.stdout, r.stderr)
-        with open(os.path.join(tmp, "changes")) as f:
-            changes = [c for c in f.read().splitlines() if "check-" not in c]
-    return changes, r.stdout
+def realm(servers, groups):
+    state = realm_state(DOCS, RELEASE)
+    for name, s in servers.items():
+        mapper = {"providerType": "org.keycloak.storage.ldap.mappers.LDAPStorageMapper", "parentId": f"id-{name}"}
+        state["components"] += [
+            {"id": f"id-{name}", "name": name, "providerId": "ldap",
+             "providerType": "org.keycloak.storage.UserStorageProvider", "parentId": "otterscale", "config": {}},
+            {"id": f"user-{name}", "name": "email", "providerId": "user-attribute-ldap-mapper", **mapper, "config": {}},
+            {"id": f"mapper-{name}", "name": "groups", "providerId": "group-ldap-mapper", **mapper,
+             "config": s["config"]}]
+        state["directories"][f"id-{name}"] = s
+    state["groups"] += groups
+    return state
+
+
+def run_cleanup(state, status=0, **env):
+    mapper = CHECK in [c["name"] for c in state["components"]]
+    got, log, changes, state = run_script(DOCS, cleanup_pod(DOCS), "keycloak-group-cleanup", state, **env)
+    assert got == status, (got, log)
+    left = [i for i in state["components"] + state["groups"] if i["name"] == CHECK]
+    assert not left, (left, log)
+    ours = [c for c in changes if CHECK in c]
+    for change in ours:
+        if "components" in change:
+            mapper = change.startswith("create")
+        assert not (mapper and change.startswith("delete groups")), f"the group went before the mapper: {ours}"
+    return [c for c in changes if c not in ours], log, ours
+
+
+def cleanup(servers, *groups, **env):
+    changes, log, _ = run_cleanup(realm(servers, groups), **env)
+    return changes, log
 
 
 def check_marks_then_deletes_a_group_that_is_gone():
     here = {"ad": server("here")}
-    mark = lambda name: f'update groups/0-{name} -s attributes.missing-since=["{day(0)}"]'
+    mark = lambda label: f'update groups/id-{label} -s attributes.missing-since=["{day(0)}"]'
     for groups, want in [
         ([group("here"), group("gone")], [mark("gone")]),
         ([group("gone", day(29))], []),
-        ([group("gone", day(30))], ["delete groups/0-gone"]),
-        ([group("here", day(90))], ["update groups/0-here -d attributes.missing-since"]),
+        ([group("gone", day(30))], ["delete groups/id-gone"]),
+        ([group("here", day(90))], ["update groups/id-here -d attributes.missing-since"]),
         ([group("gone", "last year")], [mark("gone")]),
         ([group("gone", day(30), subgroups=1)], []),
     ]:
@@ -169,7 +145,7 @@ def check_marks_then_deletes_a_group_that_is_gone():
 
 
 def check_leaves_keycloaks_own_groups_alone():
-    own = [group("harbor_admin", description=["made by the chart"]), group("half", day(90), sAMAccountName=["half"])]
+    own = [group("own", description=["made in Keycloak"]), group("half", day(90), sAMAccountName=["half"])]
     changes, log = cleanup({"ad": server("here")}, *own)
     assert changes == [], (changes, log)
     changes, log = cleanup({"ad": server("here", attributes="")}, group("gone", day(90)), *own)
@@ -188,22 +164,56 @@ def check_a_group_of_any_server_is_not_gone():
     servers = {"ad": server("a"), "ldap": server("b", attributes="cn,entryDN")}
     b, c = (group(n, day(30), cn=[n], entryDN=[n]) for n in "bc")
     changes, log = cleanup(servers, group("a"), b, c)
-    assert changes == ["update groups/0-b -d attributes.missing-since", "delete groups/0-c"], (changes, log)
+    assert changes == ["update groups/id-b -d attributes.missing-since", "delete groups/id-c"], (changes, log)
+
+
+def check_reads_every_group_of_a_large_server():
+    # Keycloak returns 10 subgroups unless asked for more.
+    many = [f"team-{n}" for n in range(12)]
+    changes, log = cleanup({"ad": server(*many)}, group("gone", day(30)), *[group(n) for n in many])
+    assert changes == ["delete groups/id-gone"], (changes, log)
+
+
+def check_syncs_into_a_group_of_its_own_only():
+    _, log, ours = run_cleanup(realm({"ad": server("here")}, [group("here")]))
+    made = [c for c in ours if c.startswith("create components")]
+    assert len(made) == 1, (ours, log)
+    for setting in (f'"groups.path"=["/{CHECK}"]', '"mode"=["READ_ONLY"]', '"preserve.group.inheritance"=["false"]',
+                    '"drop.non.existing.groups.during.sync"=["false"]'):
+        assert f"-s config.{setting}" in made[0], (setting, made)
+
+
+def check_removes_its_mapper_and_group_however_it_ends():
+    gone = [group("gone", day(30))]
+    children = f"get groups/id-{CHECK}/children"
+    changes, log = cleanup({"ad": server("here")}, *gone, status=1, REFUSE=children)
+    assert changes == [] and "FAILED" in log, (changes, log)
+    changes, log = cleanup({"ad": server("here")}, *gone, status=1, STOP=children)
+    assert changes == [] and "stopped by a signal" in log, (changes, log)
+    left = realm({"ad": server("here")}, gone)
+    left["components"].append({**left["components"][-1], "id": f"id-{CHECK}", "name": CHECK})
+    left["groups"].append({**group(CHECK), "name": CHECK, "path": f"/{CHECK}"})
+    changes, log, _ = run_cleanup(left)
+    assert changes == ["delete groups/id-gone"], (changes, log)
 
 
 def check_failures_are_in_the_log():
-    for refuse, step in (("credentials", "log in as client setup"), ("components/mapper-ad", "read the group mapper")):
-        changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), refuse=refuse, status=1)
+    for refuse, step in (("config credentials", "log in as client otterscale-keycloak-setup"),
+                         ("get components/mapper-ad", "read the group mapper")):
+        changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), status=1, REFUSE=refuse)
         assert changes == [] and f'FAILED: step "{step}' in log and "403" in log, (refuse, changes, log)
     changes, log = cleanup({"ad": server("here")}, group("a", day(30)), group("b", day(30)),
-                           refuse="groups/0-a", status=1)
-    assert changes == ["delete groups/0-b"] and "failed to delete group \"a\"" in log and "FAILED" in log, (changes, log)
+                           status=1, REFUSE="delete groups/id-a")
+    assert changes == ["delete groups/id-b"], (changes, log)
+    assert f'failed to delete group "{guid("a")}"' in log and "FAILED" in log, log
 
 
 if __name__ == "__main__":
-    SCRIPTS = cleanup_scripts(render_otterscale())
+    DOCS = render_otterscale()
     run([check_runs_once_a_day_and_never_twice_at_a_time, check_switches_turn_it_off,
-         check_uses_the_setup_jobs_image_and_client_but_not_the_admin, check_name_fits_a_cronjob,
+         check_uses_the_setup_jobs_image_and_client_but_not_the_admin, check_can_write_to_tmp_only,
+         check_name_fits_a_cronjob,
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
          check_changes_nothing_when_a_server_cannot_be_read, check_a_group_of_any_server_is_not_gone,
-         check_failures_are_in_the_log])
+         check_reads_every_group_of_a_large_server, check_syncs_into_a_group_of_its_own_only,
+         check_removes_its_mapper_and_group_however_it_ends, check_failures_are_in_the_log])
