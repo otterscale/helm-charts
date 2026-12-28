@@ -67,7 +67,9 @@ find_mappers() {
 		rows=$(must "read the mappers of directory $name" realm_kcadm get components -q "parent=$id" \
 			--fields 'id,providerId,config(group.name.ldap.attribute,mapped.group.attributes),name' --format csv) || exit 1
 		while IFS= read -r row; do
-			[[ $row =~ ^\"([^\"]+)\",\"group-ldap-mapper\",(\"([^\"]*)\")?,(\"([^\"]*)\")?,(.*)$ ]] || continue
+			[[ $row == *'","group-ldap-mapper",'* ]] || continue
+			[[ $row =~ ^\"([^\"]+)\",\"group-ldap-mapper\",(\"([^\"]*)\")?,(\"([^\"]*)\")?,(.*)$ ]] ||
+				fail "read the mappers of directory $name" "cannot read this group mapper: $row"
 			mapper=${BASH_REMATCH[1]} named_by=${BASH_REMATCH[3]:-cn}
 			mapped=${BASH_REMATCH[5]//[[:space:]]/} mapper_name=${BASH_REMATCH[6]}
 			if ! [[ ${named_by,,} =~ ^(objectguid|entryuuid)$ ]]; then

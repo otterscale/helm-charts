@@ -207,6 +207,9 @@ def check_changes_nothing_when_a_server_cannot_be_read():
     servers = {"good": server("here"), "bad": server("here", named_by="cn", answers=False)}
     changes, log = cleanup(servers, *gone)
     assert changes == [] and "changed nothing" in log, (changes, log)
+    servers = {"good": server("here"), "bad": server("gone", attributes='"sAMAccountName"')}
+    changes, log = cleanup(servers, *gone, status=1)
+    assert changes == [] and 'FAILED: step "read the mappers of directory bad"' in log, (changes, log)
 
 
 def check_logs_why_a_server_did_not_sync():
