@@ -4,10 +4,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from fake_kcadm import AUTHZ  # noqa: E402
+from fake_kcadm import AUTHZ, HANG_SECONDS  # noqa: E402
 from keycloak_script import http_answers, realm_state, run_script  # noqa: E402
 from render import (  # noqa: E402
     container, find, keycloak_client, keycloak_realm, render, render_otterscale, run, template,
@@ -310,7 +311,9 @@ def check_job_lifecycle():
     assert pod["restartPolicy"] == "Never", pod["restartPolicy"]
     waits = keycloak_setup_env(d)["KEYCLOAK_WAIT_SECONDS"]
     assert waits["value"] == str(wait), waits
-    assert job["spec"]["activeDeadlineSeconds"] > wait, job["spec"]["activeDeadlineSeconds"]
+    deadline = job["spec"]["activeDeadlineSeconds"]
+    assert deadline > wait, deadline
+    assert keycloak_setup_env(d)["KEYCLOAK_DEADLINE_SECONDS"]["value"] == str(deadline), deadline
     c = keycloak_setup_container(d)
     assert c["securityContext"]["readOnlyRootFilesystem"] is True, c["securityContext"]
     tmp = [m["name"] for m in c["volumeMounts"] if m["mountPath"] == "/tmp"]
@@ -554,6 +557,15 @@ def check_script_fails_with_the_reason_last():
     assert status == 1 and changes == [] and log[-1].startswith("FAILED: ") and "Assign role" in log[-1], log
 
 
+def check_script_ends_by_itself_when_keycloak_hangs():
+    start = time.monotonic()
+    status, log, _, _ = keycloak_setup_run(
+        realm_state(DOCS, RELEASE), HANG="config credentials", KEYCLOAK_DEADLINE_SECONDS="62")
+    assert time.monotonic() - start < HANG_SECONDS, "the script waited for kcadm.sh"
+    assert status == 1 and log[-1].startswith('FAILED: step "log in to Keycloak" failed: no '), log
+    assert not [line for line in log if "by hand, as" in line], log
+
+
 def check_script_prints_the_manual_steps_when_nobody_can_log_in():
     status, log, changes, _ = keycloak_setup_run(
         keycloak_setup_older_realm(), KC_CLI_PASSWORD="changed since the install")
@@ -579,4 +591,5 @@ if __name__ == "__main__":
          check_job_names_what_the_steps_placeholders_stand_for, check_readme_steps_make_the_client_the_chart_expects,
          check_script_sets_up_a_new_realm_once, check_script_brings_an_older_realm_to_the_same_settings,
          check_script_puts_changed_admin_permissions_back, check_script_repairs_its_client_as_the_admin,
-         check_script_fails_with_the_reason_last, check_script_prints_the_manual_steps_when_nobody_can_log_in])
+         check_script_fails_with_the_reason_last, check_script_ends_by_itself_when_keycloak_hangs,
+         check_script_prints_the_manual_steps_when_nobody_can_log_in])

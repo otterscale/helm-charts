@@ -2,6 +2,8 @@
 set -uo pipefail
 
 LOG_NAME=keycloak-group-cleanup
+# Long enough to read or remove the groups of a large directory at once.
+KCADM_TIMEOUT_SECONDS=300
 # shellcheck source=keycloak-common.sh
 . "${BASH_SOURCE[0]%/*}/common.sh"
 
@@ -11,6 +13,8 @@ CHECK=otterscale-group-check
 MAPPER_FILE=/tmp/keycloak-group-mapper.json
 # Keycloak returns 10 subgroups to a request that sets no max.
 MAX=1000000
+# A sync that hangs leaves this long to remove the mapper and the group.
+SPARE_SECONDS=600
 
 TODAY=$(date -u +%F)
 
@@ -60,7 +64,7 @@ find_mappers() {
 }
 
 see_groups() {
-	local directory=$1 mapper=$2 name=$3 group check result added names line count=0
+	local directory=$1 mapper=$2 name=$3 group check result status added names line count=0
 	checking=1
 	group=$(must "add group /$CHECK" realm_kcadm create groups -s "name=$CHECK" -i) || exit 1
 	must "read the group mapper of directory $name" realm_kcadm get "components/$mapper" \
@@ -69,8 +73,10 @@ see_groups() {
 		-s "config.\"groups.path\"=[\"/$CHECK\"]" -s 'config."mode"=["READ_ONLY"]' \
 		-s 'config."preserve.group.inheritance"=["false"]' \
 		-s 'config."drop.non.existing.groups.during.sync"=["false"]' -i) || exit 1
-	result=$(realm_kcadm create "user-storage/$directory/mappers/$check/sync?direction=fedToKeycloak" \
-		-o --fields added,failed 2>&1)
+	result=$(KCADM_TIMEOUT_SECONDS=$((END - SECONDS - SPARE_SECONDS)) realm_kcadm create \
+		"user-storage/$directory/mappers/$check/sync?direction=fedToKeycloak" -o --fields added,failed 2>&1)
+	status=$?
+	((status != 124)) || fail "sync the groups of directory $name" "$result"
 	if ! [[ ${result//[[:space:]]/} =~ ^\{\"added\":([0-9]+),\"failed\":0\}$ ]]; then
 		log "directory $name did not sync: $result"
 		return 1

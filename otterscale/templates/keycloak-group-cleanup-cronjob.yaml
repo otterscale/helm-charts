@@ -1,4 +1,5 @@
 {{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled .Values.keycloakSetup.groupCleanup.enabled }}
+{{- $deadline := 3600 }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -19,7 +20,7 @@ spec:
     spec:
       backoffLimit: 0
       ttlSecondsAfterFinished: 259200
-      activeDeadlineSeconds: 3600
+      activeDeadlineSeconds: {{ $deadline }}
       template:
         metadata:
           labels:
@@ -41,6 +42,8 @@ spec:
               command: ["/bin/bash", "/etc/keycloak-setup/group-cleanup.sh"]
               env:
                 {{- include "otterscale.keycloakSetup.clientEnv" . | nindent 16 }}
+                - name: KEYCLOAK_DEADLINE_SECONDS
+                  value: {{ $deadline | quote }}
               terminationMessagePolicy: FallbackToLogsOnError
               securityContext:
                 allowPrivilegeEscalation: false

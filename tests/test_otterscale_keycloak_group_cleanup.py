@@ -3,9 +3,11 @@ import datetime
 import hashlib
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+from fake_kcadm import HANG_SECONDS  # noqa: E402
 from keycloak_script import realm_state, run_script  # noqa: E402
 from render import (  # noqa: E402
     container, find, render, render_otterscale, run,
@@ -41,12 +43,14 @@ def check_switches_turn_it_off():
 def check_uses_the_setup_jobs_image_and_client_but_not_the_admin():
     docs = render_otterscale("--set", "keycloak.imagePullSecrets[0].name=pull")
     pod, setup = cleanup_pod(docs), find(docs, "Job", SETUP)["spec"]["template"]["spec"]
+    deadline = find(docs, "CronJob", CLEANUP)["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
     ours, theirs = container(pod, "keycloak-group-cleanup"), container(setup, "keycloak-setup")
     for field in ("image", "imagePullPolicy", "securityContext"):
         assert ours[field] == theirs[field], (field, ours[field], theirs[field])
     for field in ("imagePullSecrets", "securityContext"):
         assert pod[field] == setup[field], (field, pod[field], setup[field])
     env = {e["name"]: e for e in ours["env"]}
+    assert env.pop("KEYCLOAK_DEADLINE_SECONDS")["value"] == str(deadline), deadline
     assert sorted(env) == ["KC_CLI_CLIENT_SECRET", "KEYCLOAK_REALM", "KEYCLOAK_SETUP_CLIENT", "KEYCLOAK_URL"], env
     for e in env.values():
         assert e in theirs["env"], e
@@ -197,6 +201,14 @@ def check_removes_its_mapper_and_group_however_it_ends():
     assert changes == ["delete groups/id-gone"], (changes, log)
 
 
+def check_ends_by_itself_when_a_sync_hangs():
+    start = time.monotonic()
+    changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), status=1,
+                           HANG="create user-storage", KEYCLOAK_DEADLINE_SECONDS="665")
+    assert time.monotonic() - start < HANG_SECONDS, "the script waited for kcadm.sh"
+    assert changes == [] and 'FAILED: step "sync the groups of directory ad" failed: no ' in log, (changes, log)
+
+
 def check_failures_are_in_the_log():
     for refuse, step in (("config credentials", "log in as client otterscale-keycloak-setup"),
                          ("get components/mapper-ad", "read the group mapper")):
@@ -216,4 +228,5 @@ if __name__ == "__main__":
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
          check_changes_nothing_when_a_server_cannot_be_read, check_a_group_of_any_server_is_not_gone,
          check_reads_every_group_of_a_large_server, check_syncs_into_a_group_of_its_own_only,
-         check_removes_its_mapper_and_group_however_it_ends, check_failures_are_in_the_log])
+         check_removes_its_mapper_and_group_however_it_ends, check_ends_by_itself_when_a_sync_hangs,
+         check_failures_are_in_the_log])

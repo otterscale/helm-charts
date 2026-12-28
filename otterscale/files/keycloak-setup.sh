@@ -2,6 +2,7 @@
 set -uo pipefail
 
 LOG_NAME=keycloak-setup
+KCADM_TIMEOUT_SECONDS=60
 # shellcheck source=keycloak-common.sh
 . "${BASH_SOURCE[0]%/*}/common.sh"
 
@@ -13,7 +14,7 @@ HTTP_TIMEOUT_SECONDS=10
 REALM_MANAGEMENT=$KEYCLOAK_REALM_MANAGEMENT
 FIX_HINT="Helm shows only that the job failed; this log has the reason: $KEYCLOAK_SETUP_LOG_COMMAND. Fix the cause and upgrade again, or set it by hand and turn this job off with keycloakSetup.enabled=false: see \"Keycloak setup job\" in the README.md of the otterscale chart."
 
-admin_kcadm_bare() { "$KCADM" "$@" --config "$ADMIN_KCADM_CONFIG"; }
+admin_kcadm_bare() { timed_kcadm "$@" --config "$ADMIN_KCADM_CONFIG"; }
 # shellcheck disable=SC2317,SC2329 # called through must and id_of
 admin_kcadm() { admin_kcadm_bare "$@" -r "$KEYCLOAK_REALM"; }
 
@@ -153,14 +154,19 @@ login() {
 		return
 	fi
 	log "client $KEYCLOAK_SETUP_CLIENT is not ready ($why); logging in as $KEYCLOAK_ADMIN_USER of the master realm to check it"
-	if ! admin=$(admin_kcadm_bare config credentials --server "$KEYCLOAK_URL" --realm master \
-		--user "$KEYCLOAK_ADMIN_USER" </dev/null 2>&1); then
+	admin=$(admin_kcadm_bare config credentials --server "$KEYCLOAK_URL" --realm master \
+		--user "$KEYCLOAK_ADMIN_USER" </dev/null 2>&1)
+	case $? in
+	0) ;;
+	124) fail "log in to Keycloak" "${admin##*$'\n'}" ;;
+	*)
 		if [[ $(http_status "$KEYCLOAK_URL/realms/master") != 200 ]]; then
 			fail "log in to Keycloak" "Keycloak stopped answering at $KEYCLOAK_URL (${admin##*$'\n'})"
 		fi
 		: >"$NO_LOGIN_FILE"
 		fail "log in to Keycloak" "neither client $KEYCLOAK_SETUP_CLIENT ($why; secret from Secret $KEYCLOAK_SETUP_CLIENT_SECRET_NAME) nor $KEYCLOAK_ADMIN_USER of the master realm (${admin##*$'\n'}; password from Secret $KEYCLOAK_ADMIN_SECRET) can log in"
-	fi
+		;;
+	esac
 	repair_client
 	rm -f "$ADMIN_KCADM_CONFIG"
 	why=$(client_ready) || fail "log in as client $KEYCLOAK_SETUP_CLIENT" "still, after the repair: $why"

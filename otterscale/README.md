@@ -96,7 +96,7 @@ Keycloak's group sync can delete the groups that an AD or LDAP server no longer 
 - It takes a group for one of a server only when the group is at the top level and has every attribute in **Mapped Group Attributes** of a group mapper, such as `sAMAccountName,distinguishedName` for AD. It leaves all others alone, such as the Harbor admin group. Without attributes in that field it deletes nothing, and the log says so.
 - It does not delete a group that has subgroups, and logs that it left the group.
 
-It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left.
+It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left. When Keycloak does not answer it, the run fails within an hour, and its log has the step.
 
 To run it now, and read what it did:
 
@@ -120,6 +120,7 @@ kubectl -n otterscale-system logs job/otterscale-keycloak-setup
 The usual reasons:
 
 - **Keycloak does not answer** within `keycloakSetup.waitSeconds` (600 by default). The Job waits for Keycloak, and tries again when Keycloak stops answering mid-run, as it does while an upgrade replaces its pod. The Job may run up to `waitSeconds` + 300 seconds (its `activeDeadlineSeconds`), 15 minutes by default. Give Helm a `--timeout` longer than that, or Helm gives up first and reports only a timeout: Helm's default, 5m, is shorter than the default `waitSeconds`.
+- **Keycloak takes a request and does not answer it.** The Job gives each request 60 seconds, and stops by itself a minute before its `activeDeadlineSeconds`, so that its log has the step. A Job that reaches that limit anyway, such as when its image takes long to pull, loses its log, since Kubernetes deletes the pod. `kubectl -n <namespace> describe job <release>-keycloak-setup` then shows `DeadlineExceeded`.
 - **Neither the client nor the admin can log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.

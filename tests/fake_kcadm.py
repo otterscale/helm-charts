@@ -4,17 +4,20 @@ otterscale chart.
 It keeps the realm in realm.json next to it, a map of each Admin API path to what
 Keycloak has there, and appends each change to the file changes. Its output has
 the form that kcadm.sh's OutputUtil and FilterUtil give it. An id is the name with
-"id-" in front. It answers 403 to a request that starts with $REFUSE, and sends
-SIGTERM to the script on one that starts with $STOP.
+"id-" in front. It answers 403 to a request that starts with $REFUSE, leaves one
+that starts with $HANG waiting, and sends SIGTERM to the script on one that
+starts with $STOP.
 """
 import json
 import os
 import re
 import signal
 import sys
+import time
 
 AUTHZ = "clients/id-admin-permissions/authz/resource-server"
 ADMIN_API_SCOPE = "kc-admin-api"
+HANG_SECONDS = 60
 
 
 def options(args):
@@ -251,7 +254,9 @@ def add_roles(state, opts):
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     words, opts = options(sys.argv[1:])
-    told = [k for k in ("REFUSE", "STOP") if k in os.environ and " ".join(words).startswith(os.environ[k])]
+    told = [k for k in ("REFUSE", "HANG", "STOP") if k in os.environ and " ".join(words).startswith(os.environ[k])]
+    if "HANG" in told:
+        time.sleep(HANG_SECONDS)
     if "STOP" in told:
         os.kill(int(os.environ["SCRIPT_PID"]), signal.SIGTERM)
     if "REFUSE" in told:
