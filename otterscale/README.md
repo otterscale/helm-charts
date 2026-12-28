@@ -2,6 +2,8 @@
 
 The OtterScale hub: the server, the dashboard, and the Keycloak, Valkey and Harbor they use. `values.yaml` describes each setting.
 
+Names on this page that start with `<release>-keycloak` are for a release whose name does not contain `keycloak`. For one that does, read `<release>` in place of `<release>-keycloak`: its setup Job is `<release>-setup`.
+
 ## Trusting a directory's CA
 
 Keycloak connects to an AD or LDAP server over LDAPS only when it trusts the CA that signed the server's certificate. For a CA that is not a public one, make the Secret `<release>-keycloak-truststore`. Keycloak loads every file in it when it starts, and keeps trusting the public CAs. The chart neither makes nor changes this Secret, so it stays through upgrades. Without it, Keycloak starts as usual.
@@ -40,11 +42,9 @@ If Keycloak does not come back, `kubectl -n <namespace> logs <release>-keycloak-
 
 An installation that has the CA in values of its own, such as `keycloak.extraVolumes`, needs the Secret before an upgrade that brings other values. Otherwise the users of the directory cannot log in after it.
 
-For a release whose name contains `keycloak`, read `<release>` in place of `<release>-keycloak` here.
-
 ## Keycloak setup job
 
-Keycloak imports `files/keycloak-realm.json` only when the realm does not exist yet, so a realm created by an earlier version of this chart does not get later changes to that file. With `keycloak.enabled`, a Job (`<release>-keycloak-setup`) runs after every install and upgrade and brings the realm to these settings of `files/keycloak-realm.json`:
+Keycloak imports `files/keycloak-realm.json` only when the realm does not exist yet, so a realm created by an earlier version of this chart does not get later changes to that file. With `keycloak.enabled`, a Job (`<release>-keycloak-setup`) runs after every install and upgrade and brings the realm to the settings below. All but the last are those `files/keycloak-realm.json` gives a new realm. The last, the admin permissions, is only in `templates/keycloak-setup-job.yaml`, so a new realm gets it from the Job too:
 
 - The roles claim (`resource_access.<dashboard client>.roles`, mapper `roles-mapper` of the dashboard client) takes only the dashboard client's roles.
 - The dashboard client has the default client scope `kc-admin-api`. Keycloak 26.8.2 refuses every Admin API request of a client without it, so the dashboard lists no users. Its upgrade to 26.8.2 makes the scope in every realm, but gives it only to Keycloak's own admin clients. An optional client scope reaches a token only when the request asks for it, so where the client has `kc-admin-api` as an optional one, the Job takes it out of the optional client scopes and adds it to the default ones.
@@ -57,8 +57,6 @@ Keycloak imports `files/keycloak-realm.json` only when the realm does not exist 
 - Keycloak's fine-grained admin permissions are on for the realm, with the policies and permissions of [Who may manage grants in Keycloak](#who-may-manage-grants-in-keycloak).
 
 The Job checks each setting first and changes only what differs, so it changes nothing on a realm that already has them. It leaves everything else alone. It removes only two things: that `groups-mapper`, and `kc-admin-api` from a client's optional client scopes when it moves it to the default ones. It uses Keycloak's own image, and needs Keycloak 26.8.2 or later, which `keycloak.image.tag` sets by default: an earlier Keycloak has no `kc-admin-api` client scope, and the Job fails when it finds none.
-
-Names on this page that start with `<release>-keycloak` are for a release whose name does not contain `keycloak`. For one that does, read `<release>` in place of `<release>-keycloak`: its Job is `<release>-setup`.
 
 The Job logs in as a client of the realm made for it, `otterscale-keycloak-setup`, with the secret in the Secret `<release>-keycloak-setup-client-secret` (key `client-secret`). The chart generates that secret when it first makes the Secret, and keeps it after that. Helm does not delete the Secret: it stays through a rollback to a chart version without it, through turning `keycloakSetup.enabled` off, and after an uninstall, so that the secret keeps matching the client in Keycloak. Delete it by hand after an uninstall when the Keycloak is gone too. The client has a service account only, and needs:
 
@@ -109,12 +107,14 @@ The CronJob runs once a day, as the setup client:
 
 It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left. When Keycloak does not answer it, the run fails within an hour, and its log has the step. When Keycloak refuses the client, the setup Job of the next upgrade repairs it.
 
-To run it now, and read what it did:
+To run it now, and read what it did (Kubernetes allows a CronJob 52 characters, so the chart cuts a longer name: `kubectl -n <namespace> get cronjob` shows it):
 
 ```sh
 kubectl -n <namespace> create job group-cleanup-now --from=cronjob/<release>-keycloak-group-cleanup
 kubectl -n <namespace> logs -f job/group-cleanup-now
 ```
+
+The Job stays for 3 days. To run it again before that, delete it first: `kubectl -n <namespace> delete job group-cleanup-now`.
 
 `keycloakSetup.groupCleanup.enabled: false` turns it off, and `keycloakSetup.groupCleanup.schedule` sets the time. Turning off the setup Job turns it off too.
 
@@ -202,7 +202,7 @@ The log that prints these steps says what these stand for:
 
 ### Turning it off
 
-Set `keycloakSetup.enabled: false` for a Keycloak you manage yourself, and make the settings above by hand. In the Keycloak admin console, realm `otterscale` by default:
+Set `keycloakSetup.enabled: false` for a Keycloak you manage yourself, and make the settings above by hand. In the Keycloak admin console, realm `otterscale`:
 
 1. **Clients** > the dashboard client (`otterscale-dashboard`) > **Client scopes** > `otterscale-dashboard-dedicated` > `roles-mapper`: set **Client ID** to the dashboard client, and save.
 2. In the same client, **Client scopes** > **Add client scope**: check `kc-admin-api`, **Add** > **Default**.
@@ -220,7 +220,7 @@ With Harbor, also:
 
 11. On a realm from an earlier chart, in the Harbor client's dedicated scope: delete `groups-mapper`.
 
-`files/keycloak-realm.json` has the exact values.
+`files/keycloak-realm.json` has the exact values, and `templates/keycloak-setup-job.yaml` those of steps 4 to 6.
 
 Without the Job, the chart neither puts the client `otterscale-keycloak-setup` in a new realm nor makes its Secret. Where the Job ran before, the realm keeps the client, which holds `manage-realm`, and the cluster keeps its Secret `<release>-keycloak-setup-client-secret`: delete the client in **Clients**, and then the Secret, if nothing else uses them.
 
@@ -231,15 +231,16 @@ The first run on a realm from an earlier chart adds the client `otterscale-keycl
 - The roles claim loses the roles of other clients, such as `account`'s default roles (`manage-account`, `view-profile` and others). The server turns that claim into cluster groups, so `oidc:manage-account` and the like go away, and a role named `admin` under another client no longer makes its holders platform admins. Bindings made to those groups stop working.
 - Harbor reads its groups from `harbor_roles`, the dashboard client's roles, instead of Keycloak group names. Its tokens no longer have the `groups` claim. Someone who logs in to Harbor after the Job removed that claim, and before the new Harbor runs, has no group permissions there until the next login.
 - Members of the Harbor admin group are Harbor admins also when they use Harbor through the dashboard. Before, they were Harbor admins only when they logged in to Harbor directly.
-- The dashboard client gets the default client scope `kc-admin-api`, if it lacks it, as on a realm from before Keycloak 26.8.2, or has it as an optional one. The dashboard can then list users again in workspace members, cluster role bindings and cluster import, which showed no users until then.
+- The dashboard client gets the default client scope `kc-admin-api`, if it lacks it, as on a realm from before Keycloak 26.8.2, or has it as an optional one. Without it, Keycloak 26.8.2 lets the dashboard list no users in workspace members, cluster role bindings and cluster import.
 - Where the realm has an AD or LDAP server, a CronJob deletes its groups that have been missing for 30 days. See [Groups gone from the directory](#groups-gone-from-the-directory).
 - Holders of the dashboard client's `admin` role can manage that client, its roles and all groups in Keycloak, and nothing else there. The dashboard client's service account can view that client. See [Who may manage grants in Keycloak](#who-may-manage-grants-in-keycloak).
+- With the admin permissions on, Keycloak lets only an admin with the role `realm-admin`, or an admin of the master realm, assign roles of `realm-management`. An admin of the realm with only `manage-users`, who could assign some of them before, gets a 403.
 
 Users get the new claims at their next token, within the access token lifespan (5 minutes by default). Harbor reads its OIDC settings only at startup; the upgrade restarts harbor-core.
 
 ### Rolling back
 
-In chart 1.1.3 and earlier, Harbor reads its groups from the `groups` claim, which the Job removed. After a rollback to such a chart, everyone who has Harbor permissions through a group loses them, also Harbor admins. Give the claim back in the Keycloak admin console, realm `otterscale`:
+In a chart whose `values.yaml` has `harborOIDC.groupsClaim`, Harbor reads its groups from the `groups` claim, which the Job removed. After a rollback to such a chart, everyone who has Harbor permissions through a group loses them, also Harbor admins. Give the claim back in the Keycloak admin console, realm `otterscale`:
 
 1. **Clients** > the Harbor client (`otterscale-harbor`) > **Client scopes** > `otterscale-harbor-dedicated` > **Add mapper** > **By configuration** > **Group Membership**.
 2. Set **Name** to `groups-mapper` and **Token Claim Name** to `groups`. Turn **Full group path** off, and **Add to ID token**, **Add to access token** and **Add to userinfo** on. Save.

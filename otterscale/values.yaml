@@ -133,11 +133,10 @@ keycloakRealm:
       id: otterscale-harbor
       secret: ""
 
-# A Job on every install and upgrade that brings an existing realm to the
-# settings files/keycloak-realm.json seeds a new one with, which keycloakRealm
-# cannot reach once the realm exists: the roles claim takes only the dashboard
-# client's roles; the dashboard client has the default client scope
-# kc-admin-api, moved out of its optional ones when it is there; platform
+# A Job on every install and upgrade that brings the realm to settings
+# keycloakRealm cannot reach once the realm exists: the roles claim takes only
+# the dashboard client's roles; the dashboard client has the default client
+# scope kc-admin-api, moved out of its optional ones when it is there; platform
 # admins may manage its roles and the groups in Keycloak, and its service
 # account may list them; and, with Harbor, harbor_roles and Harbor's admin role.
 # It changes only what differs.
@@ -150,10 +149,8 @@ keycloakSetup:
   # false = for a Keycloak you manage yourself; make the settings by hand.
   enabled: true
   # How long to wait for Keycloak to answer: a positive whole number of
-  # seconds, and the render fails on anything else. The Job may run up to
-  # waitSeconds + 300 seconds, so give Helm a --timeout longer than that, or
-  # Helm gives up first without the job's reason. Helm's default --timeout,
-  # 5m, is shorter than the default here.
+  # seconds, and the render fails on anything else. Give Helm a longer
+  # --timeout than this + 300 seconds; see "When it fails" in README.md.
   waitSeconds: 600
   # Also for the pods of groupCleanup.
   resources: {}
