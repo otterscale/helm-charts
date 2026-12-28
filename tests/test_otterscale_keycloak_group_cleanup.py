@@ -283,7 +283,9 @@ def check_ends_by_itself_when_a_sync_hangs():
     changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), status=1,
                            HANG="create user-storage", KEYCLOAK_DEADLINE_SECONDS="665")
     assert time.monotonic() - start < HANG_SECONDS, "the script waited for kcadm.sh"
-    assert changes == [] and 'FAILED: step "sync the groups of directory ad" failed: no ' in log, (changes, log)
+    assert changes == [] and (
+        'FAILED: step "sync the groups of directory ad" failed: the job\'s own time ran out: it has 5s ' in log), (
+        changes, log)
 
 
 def check_failures_are_in_the_log():

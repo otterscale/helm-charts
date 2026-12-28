@@ -87,7 +87,7 @@ see_groups() {
 		-s "config.\"groups.path\"=[\"/$CHECK\"]" -s 'config."mode"=["READ_ONLY"]' \
 		-s 'config."preserve.group.inheritance"=["false"]' \
 		-s 'config."drop.non.existing.groups.during.sync"=["false"]' -i) || exit 1
-	result=$(KCADM_TIMEOUT_SECONDS=$((END - SECONDS - SPARE_SECONDS)) realm_kcadm create \
+	result=$(END=$((END - SPARE_SECONDS)) KCADM_TIMEOUT_SECONDS=$KEYCLOAK_DEADLINE_SECONDS realm_kcadm create \
 		"user-storage/$directory/mappers/$check/sync?direction=fedToKeycloak" -o --fields added,failed 2>&1)
 	status=$?
 	((status != 124)) || fail "sync the groups of directory $name" "$result"

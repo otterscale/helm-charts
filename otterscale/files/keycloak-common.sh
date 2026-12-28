@@ -22,19 +22,19 @@ must() {
 
 # kcadm.sh has no time limit of its own. Returns 124 when it runs into one here.
 timed_kcadm() {
-	local start=$SECONDS limit=$((END - SECONDS)) status
-	((limit < KCADM_TIMEOUT_SECONDS)) || limit=$KCADM_TIMEOUT_SECONDS
-	if ((limit <= 0)); then
-		printf 'no time left after %ss\n' "$SECONDS" >&2
-		return 124
+	local start=$SECONDS left=$((END - SECONDS)) limit=$KCADM_TIMEOUT_SECONDS status
+	local why="no answer from Keycloak within ${limit}s"
+	if ((left < limit)); then
+		limit=$left
+		why="the job's own time ran out: it has ${END}s for this step and all before it"
 	fi
-	timeout -k 5 "$limit" "$KCADM" "$@"
-	status=$?
-	if ((status != 0 && SECONDS - start >= limit)); then
-		printf 'no answer from Keycloak within %ss\n' "$limit" >&2
-		return 124
+	if ((limit > 0)); then
+		timeout -k 5 "$limit" "$KCADM" "$@"
+		status=$?
+		((status != 0 && SECONDS - start >= limit)) || return "$status"
 	fi
-	return "$status"
+	printf '%s\n' "$why" >&2
+	return 124
 }
 
 kcadm() { timed_kcadm "$@" --config "$KCADM_CONFIG" </dev/null; }

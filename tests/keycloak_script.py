@@ -64,8 +64,9 @@ def http_answers(*statuses):
         server.shutdown()
 
 
-def run_script(docs, pod, name, state, **env):
-    """The exit status and the log of a container's script, its changes, and the realm after them."""
+def run_script(docs, pod, name, state, lines=None, **env):
+    """The exit status and the log of a container's script, its changes, and the realm after them.
+    Runs it with other lines in place of the keys of `lines`."""
     c = container(pod, name)
     folder, script = os.path.split(c["command"][-1])
     assert c["command"][:-1] == ["/bin/bash"], c["command"]
@@ -78,6 +79,9 @@ def run_script(docs, pod, name, state, **env):
                 f.write(text)
             os.chmod(os.path.join(tmp, name), 0o755)
         for key, text in find(docs, "ConfigMap", config[0])["data"].items():
+            for line, other in (lines or {}).items() if key == script else ():
+                assert text.count(f"\n{line}\n") == 1, line
+                text = text.replace(f"\n{line}\n", f"\n{other}\n")
             write(key, text.replace("=/tmp/", f"={tmp}/").replace("/opt/keycloak/bin/kcadm.sh", f"{tmp}/kcadm.sh"))
         with open(FAKE_KCADM) as f:
             write("kcadm.sh", f"#!{sys.executable} -IS\n{f.read()}")

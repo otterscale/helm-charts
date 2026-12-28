@@ -587,12 +587,16 @@ def check_script_leaves_a_mapper_of_another_type():
 
 
 def check_script_ends_by_itself_when_keycloak_hangs():
-    start = time.monotonic()
-    status, log, _, _ = keycloak_setup_run(
-        realm_state(DOCS, RELEASE), HANG="config credentials", KEYCLOAK_DEADLINE_SECONDS="62")
-    assert time.monotonic() - start < HANG_SECONDS, "the script waited for kcadm.sh"
-    assert status == 1 and log[-1].startswith('FAILED: step "log in to Keycloak" failed: no '), log
-    assert not [line for line in log if "by hand, as" in line], log
+    for limit, why in [
+        ({"lines": {"KCADM_TIMEOUT_SECONDS=60": "KCADM_TIMEOUT_SECONDS=2"}}, "no answer from Keycloak within 2s"),
+        ({"KEYCLOAK_DEADLINE_SECONDS": "62"},
+         "the job's own time ran out: it has 2s for this step and all before it"),
+    ]:
+        start = time.monotonic()
+        status, log, _, _ = keycloak_setup_run(realm_state(DOCS, RELEASE), HANG="config credentials", **limit)
+        assert time.monotonic() - start < HANG_SECONDS, "the script waited for kcadm.sh"
+        assert status == 1 and log[-1] == f'FAILED: step "log in to Keycloak" failed: {why}', log
+        assert not [line for line in log if "by hand, as" in line], log
 
 
 def check_script_prints_the_manual_steps_when_nobody_can_log_in():
