@@ -1,7 +1,3 @@
-"""otterscale runs a Job on every install and upgrade that brings an existing
-Keycloak realm to the settings files/keycloak-realm.json seeds a new one with:
---import-realm skips a realm that already exists. These tests check what the
-Job is given; what it does against Keycloak is in files/keycloak-setup.sh."""
 import json
 import os
 import shutil
@@ -18,9 +14,6 @@ from render import (  # noqa: E402
 )
 
 KEYCLOAK_SETUP = f"{RELEASE}-keycloak-setup"
-# The client the Job logs in as, its Secret, and what it needs on Keycloak
-# 26.8.2: without kc-admin-api in its scopes the Admin API answers 401 to any
-# token, and changing a mapper takes manage-realm (both seen on 26.8.2).
 KEYCLOAK_SETUP_CLIENT = "otterscale-keycloak-setup"
 KEYCLOAK_SETUP_CLIENT_SECRET = f"{RELEASE}-keycloak-setup-client-secret"
 KEYCLOAK_SETUP_SECRET_KEY = "client-secret"
@@ -41,7 +34,6 @@ def check_job_runs_on_install_and_upgrade():
 
 
 def keycloak_setup_plan(docs):
-    """The plan's settings as tuples, mapper configs as dicts."""
     text = keycloak_setup_mounted(docs, "KEYCLOAK_SETUP_PLAN")
     settings = []
     for line in text.splitlines():
@@ -71,18 +63,10 @@ def check_no_job_without_keycloak():
     assert keycloak_setup_absent(render_otterscale("--set", "keycloak.enabled=false"))
 
 
-# The mapper of an earlier chart that writes Keycloak group names to Harbor's
-# tokens: the last setting of a plan with Harbor, since the Harbor an upgrade
-# replaces still reads it.
 KEYCLOAK_SETUP_NO_GROUPS_MAPPER = ("no-mapper", HARBOR, "groups-mapper", "oidc-group-membership-mapper")
 
 
 def keycloak_setup_admin_permissions(dashboard):
-    """The plan's settings that let the dashboard's service account see the
-    dashboard client, and platform admins manage it and the groups, and no
-    more, in this order. A role of realm-management must be given before the
-    switch, a policy after it, and whatever refers to a policy after that
-    policy."""
     return [
         ("service-account-roles", dashboard, KEYCLOAK_SETUP_REALM_MANAGEMENT, "query-clients", "view-users"),
         ("admin-permissions",),
@@ -100,7 +84,6 @@ def keycloak_setup_admin_permissions(dashboard):
 
 
 def check_plan_is_the_realm_settings():
-    # The same settings a new realm gets, taken from the realm the chart seeds.
     d = render_otterscale()
     plan = keycloak_setup_plan(d)
     last = [*keycloak_setup_admin_permissions(DASHBOARD), KEYCLOAK_SETUP_NO_GROUPS_MAPPER]
@@ -123,9 +106,6 @@ def check_plan_is_the_realm_settings():
 
 
 def check_plan_follows_the_dashboard_client():
-    # The client's ID is a value. Its mappers, Harbor's admin role, the Admin
-    # API scope and the admin permissions all name it, so none may keep the
-    # default ID.
     plan = keycloak_setup_plan(render_otterscale("--set", "keycloakRealm.clients.dashboard.id=hub"))
     last = [*keycloak_setup_admin_permissions("hub"), KEYCLOAK_SETUP_NO_GROUPS_MAPPER]
     assert plan[-len(last):] == last, plan
@@ -162,8 +142,6 @@ def check_plan_without_harbor_has_no_harbor_settings():
 
 
 def check_plan_gives_the_admin_api_scope_where_the_realm_does():
-    # A realm from an earlier chart lacks the scope on the dashboard client,
-    # which then gets 401 from the Admin API on Keycloak 26.8.2.
     d = render_otterscale()
     realm = keycloak_realm(d, RELEASE)
     want = [c["clientId"] for c in realm["clients"]
@@ -174,9 +152,6 @@ def check_plan_gives_the_admin_api_scope_where_the_realm_does():
 
 
 def check_nobody_gets_a_role_that_reads_every_client():
-    # view-clients and manage-clients reach the secret of every client, also
-    # the setup client's, which holds manage-realm. Only that client may have
-    # one, and the dashboard client's admin role must not bring one along.
     d = render_otterscale()
     realm = keycloak_realm(d, RELEASE)
     roles = {u["username"]: u.get("clientRoles", {}).get(KEYCLOAK_SETUP_REALM_MANAGEMENT) for u in realm["users"]}
@@ -186,13 +161,9 @@ def check_nobody_gets_a_role_that_reads_every_client():
 
 
 def check_realm_that_does_not_parse_fails_the_render():
-    # The plan and the realm's name come from the realm as parsed. One that
-    # does not parse used to give the Job an empty plan and no realm name.
     r = template(RELEASE, CHART, NS, *REQUIRED, "--set-string", 'keycloakRealm.clients.dashboard.secret=ab"cd')
     assert r.returncode != 0 and "is not valid JSON" in r.stderr, r.stderr[:300]
     assert "keycloak-realm.json" in r.stderr, r.stderr[:300]
-    # No value can take the realm's name out of the file, so a copy of the
-    # chart with an edited file stands for a changed one.
     with tempfile.TemporaryDirectory() as tmp:
         chart = shutil.copytree(CHART, os.path.join(tmp, "otterscale"))
         realm_file = os.path.join(chart, "files", "keycloak-realm.json")
@@ -219,8 +190,7 @@ def keycloak_setup_keycloak_container(docs):
 
 def check_default_keycloak_makes_the_admin_api_scope():
     # Keycloak makes the kc-admin-api client scope in every realm from 26.8.2
-    # on ("Migrating to 26.8.2" in its upgrading guide). The Job fails on a
-    # realm without it, and it runs on every install and upgrade.
+    # on ("Migrating to 26.8.2" in its upgrading guide).
     d = render_otterscale()
     job, keycloak = keycloak_setup_container(d)["image"], keycloak_setup_keycloak_container(d)["image"]
     assert job == keycloak, (job, keycloak)
@@ -230,7 +200,6 @@ def check_default_keycloak_makes_the_admin_api_scope():
 
 
 def check_job_uses_keycloaks_image_service_and_admin():
-    # A tag that is not the default, to see both follow keycloak.image.
     d = render_otterscale("--set", "keycloak.image.tag=26.9.0")
     c = keycloak_setup_container(d)
     keycloak = keycloak_setup_keycloak_container(d)
@@ -240,8 +209,6 @@ def check_job_uses_keycloaks_image_service_and_admin():
     assert 80 in [p["port"] for p in service["spec"]["ports"]], service["spec"]["ports"]
     assert env["KEYCLOAK_URL"]["value"] == f"http://{RELEASE}-keycloak-http:80/auth", env["KEYCLOAK_URL"]
     assert env["KEYCLOAK_REALM"]["value"] == "otterscale", env["KEYCLOAK_REALM"]
-    # The password stays in the Secret Keycloak reads it from, and reaches
-    # kcadm.sh as KC_CLI_PASSWORD, not as an argument.
     secret = env["KC_CLI_PASSWORD"]["valueFrom"]["secretKeyRef"]
     assert "value" not in env["KC_CLI_PASSWORD"], env["KC_CLI_PASSWORD"]
     assert secret == {"name": f"{RELEASE}-keycloak-admin", "key": "KC_BOOTSTRAP_ADMIN_PASSWORD"}, secret
@@ -255,7 +222,6 @@ def check_job_uses_keycloaks_image_service_and_admin():
 
 
 def check_job_image_follows_keycloaks_digest():
-    # The Job writes its image by itself; Keycloak's comes from its subchart.
     digest = "sha256:" + "0123456789abcdef" * 4
     d = render_otterscale("--set", f"keycloak.image.digest={digest}")
     keycloak = container(find(d, "StatefulSet", f"{RELEASE}-keycloak")["spec"]["template"]["spec"], "keycloak")
@@ -272,7 +238,6 @@ def check_job_url_follows_keycloaks_path_and_port():
 
 
 def check_failure_names_the_log_to_read():
-    # Helm reports only that the Job failed; the reason is in its log.
     for release, ns in ((RELEASE, NS), ("hub", "hub-system")):
         job = f"{release}-keycloak-setup"
         command = keycloak_setup_env(render(release, CHART, ns, *REQUIRED), job)["KEYCLOAK_SETUP_LOG_COMMAND"]
@@ -280,22 +245,16 @@ def check_failure_names_the_log_to_read():
 
 
 def check_wait_seconds_is_a_positive_whole_number():
-    # The script counts down from it in bash arithmetic, which stops on
-    # anything else in its first second, before it can log why.
     for bad in ("10m", "0", "-5", "1.5", ""):
         r = template(RELEASE, CHART, NS, *REQUIRED, "--set", f"keycloakSetup.waitSeconds={bad}")
         assert r.returncode != 0 and "keycloakSetup.waitSeconds" in r.stderr, (bad, r.stderr[:300])
-    # Not validated without the Job: nothing reads it then.
     render_otterscale("--set", "keycloakSetup.waitSeconds=10m", "--set", "keycloakSetup.enabled=false")
     d = render_otterscale("--set", "keycloakSetup.waitSeconds=900")
     assert keycloak_setup_env(d)["KEYCLOAK_WAIT_SECONDS"]["value"] == "900"
-    # The Job's own deadline is a backstop past the script's.
     assert find(d, "Job", KEYCLOAK_SETUP)["spec"]["activeDeadlineSeconds"] == 1200
 
 
 def keycloak_setup_mounted_file(docs, path):
-    """The ConfigMap file at path in the Job's container: path must be where
-    the ConfigMap is mounted, and the key must be in it."""
     pod = find(docs, "Job", KEYCLOAK_SETUP)["spec"]["template"]["spec"]
     mounts = {m["name"]: m["mountPath"] for m in keycloak_setup_container(docs)["volumeMounts"]}
     volume = [v["name"] for v in pod["volumes"] if v.get("configMap", {}).get("name") == KEYCLOAK_SETUP]
@@ -308,26 +267,21 @@ def keycloak_setup_mounted_file(docs, path):
 
 
 def keycloak_setup_mounted(docs, env_name):
-    """The ConfigMap file the Job's env_name names."""
     return keycloak_setup_mounted_file(docs, keycloak_setup_env(docs)[env_name]["value"])
 
 
 def keycloak_setup_script(docs):
-    """The script the Job's container runs, from the ConfigMap."""
     command = keycloak_setup_container(docs)["command"]
     assert command[:-1] == ["/bin/bash"], command
     return keycloak_setup_mounted_file(docs, command[-1])
 
 
 def check_job_runs_the_chart_script():
-    # bash runs an empty script with exit 0: the hook would succeed having
-    # done nothing.
     with open(KEYCLOAK_SETUP_SCRIPT) as f:
         script = f.read()
     assert script.strip(), f"{KEYCLOAK_SETUP_SCRIPT} is empty"
     d = render_otterscale()
     assert keycloak_setup_script(d) == script, "the Job's script is not files/keycloak-setup.sh"
-    # It sources common.sh from its own folder.
     with open(KEYCLOAK_SETUP_COMMON) as f:
         common = f.read()
     folder = os.path.dirname(keycloak_setup_container(d)["command"][-1])
@@ -335,8 +289,6 @@ def check_job_runs_the_chart_script():
 
 
 def check_script_parses():
-    # The script only ever runs in a cluster; a syntax error would otherwise
-    # show first as a failed install or upgrade.
     assert shutil.which("bash"), "bash is needed to check the syntax of the Job's script"
     d = render_otterscale()
     folder = os.path.dirname(keycloak_setup_container(d)["command"][-1])
@@ -346,24 +298,17 @@ def check_script_parses():
 
 
 def check_job_lifecycle():
-    # Not the default waitSeconds, so that a fixed number shows.
     wait = 900
     d = render_otterscale("--set", f"keycloakSetup.waitSeconds={wait}")
     job = find(d, "Job", KEYCLOAK_SETUP)
-    # The Job stays until the next run, so its log shows what it changed.
     annotations = job["metadata"]["annotations"]
     assert annotations["helm.sh/hook-delete-policy"] == "before-hook-creation", annotations
-    # One pod, one log: the script retries by itself, and Helm reports the
-    # failure once that pod has failed.
     assert job["spec"]["backoffLimit"] == 0, job["spec"]["backoffLimit"]
     pod = job["spec"]["template"]["spec"]
     assert pod["restartPolicy"] == "Never", pod["restartPolicy"]
-    # The script gives up by itself after waitSeconds, with its reason in the
-    # log; a deadline before that would kill it without one.
     waits = keycloak_setup_env(d)["KEYCLOAK_WAIT_SECONDS"]
     assert waits["value"] == str(wait), waits
     assert job["spec"]["activeDeadlineSeconds"] > wait, job["spec"]["activeDeadlineSeconds"]
-    # kcadm.sh keeps its login in a file, which the script puts under /tmp.
     c = keycloak_setup_container(d)
     assert c["securityContext"]["readOnlyRootFilesystem"] is True, c["securityContext"]
     tmp = [m["name"] for m in c["volumeMounts"] if m["mountPath"] == "/tmp"]
@@ -390,16 +335,11 @@ def check_realm_has_the_setup_client():
 
 
 def check_setup_client_secret_outlives_its_release():
-    # It holds what the client in Keycloak has, maybe put there by hand. A
-    # rollback to a chart without it, a usual step after a failed upgrade,
-    # would delete it otherwise, and the next render make one Keycloak does
-    # not know.
     secret = find(render_otterscale(), "Secret", KEYCLOAK_SETUP_CLIENT_SECRET)
     assert secret["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep", secret["metadata"]
 
 
 def check_no_setup_client_without_the_job():
-    # A Keycloak managed by hand gets no client holding manage-realm.
     d = render_otterscale("--set", "keycloakSetup.enabled=false")
     clients = [c["clientId"] for c in keycloak_realm(d, RELEASE)["clients"]]
     assert KEYCLOAK_SETUP_CLIENT not in clients, clients
@@ -409,8 +349,6 @@ def check_no_setup_client_without_the_job():
 
 
 def check_job_gets_the_client_secret():
-    # It reaches kcadm.sh as an environment variable it reads by itself, never
-    # as an argument that the pod's process list shows.
     env = keycloak_setup_env(render_otterscale())
     assert "value" not in env["KC_CLI_CLIENT_SECRET"], env["KC_CLI_CLIENT_SECRET"]
     ref = env["KC_CLI_CLIENT_SECRET"]["valueFrom"]["secretKeyRef"]
@@ -423,8 +361,6 @@ def check_job_gets_the_client_secret():
 
 
 def check_job_makes_the_client_the_realm_has():
-    # When the client is missing, the Job makes it as a new realm has it, but
-    # its secret stays in the Secret: a ConfigMap is no place for it.
     d = render_otterscale()
     made = json.loads(keycloak_setup_mounted(d, "KEYCLOAK_SETUP_CLIENT_FILE"))
     seeded = keycloak_client(keycloak_realm(d, RELEASE), KEYCLOAK_SETUP_CLIENT)
@@ -433,7 +369,6 @@ def check_job_makes_the_client_the_realm_has():
 
 
 def keycloak_setup_readme_steps():
-    """The manual steps in README.md."""
     with open(KEYCLOAK_SETUP_README) as f:
         text = f.read()
     for marker in (KEYCLOAK_SETUP_STEPS_BEGIN, KEYCLOAK_SETUP_STEPS_END):
@@ -450,7 +385,6 @@ def check_job_prints_the_readme_steps():
 
 
 def check_job_names_what_the_steps_placeholders_stand_for():
-    # Keycloak's name is the release's when that has "keycloak" in it.
     for release, keycloak in ((RELEASE, f"{RELEASE}-keycloak"), ("keycloak-hub", "keycloak-hub")):
         d = render(release, CHART, NS, *REQUIRED)
         env = {k: v.get("value") for k, v in keycloak_setup_env(d, f"{keycloak}-setup").items()}
@@ -463,7 +397,6 @@ def check_job_names_what_the_steps_placeholders_stand_for():
 
 
 def check_readme_steps_make_the_client_the_chart_expects():
-    # The README cannot take the chart's names from its helpers: pin them.
     steps = keycloak_setup_readme_steps()
     for word in [KEYCLOAK_SETUP_CLIENT, KEYCLOAK_SETUP_ADMIN_API_SCOPE, "<keycloak>-setup-client-secret",
                  KEYCLOAK_SETUP_SECRET_KEY, KEYCLOAK_SETUP_REALM_MANAGEMENT, *KEYCLOAK_SETUP_CLIENT_ROLES]:

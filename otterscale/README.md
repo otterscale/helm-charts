@@ -75,7 +75,7 @@ The Job stays until the next install or upgrade, and its log (see below) shows w
 
 A grant is a role of the dashboard client. Workspaces, clusters and Harbor take grants by name. The dashboard lists them as the dashboard client's service account, and creates, assigns and deletes them as the platform admin who is logged in. A platform admin is a holder of the dashboard client's `admin` role, directly or through a group.
 
-Neither has a role of `realm-management` that reaches further, such as `view-clients` or `manage-clients`: with one of those they can read the secret of every client, also the setup client's, and take over the realm with it. The Job gives them these fine-grained admin permissions instead, in the Keycloak admin console under **Permissions**:
+Neither has a role of `realm-management` that reaches further. With `manage-clients` they could read the secret of every client, also the setup client's, and take over the realm with it. With `view-clients` they could see the settings of every client. The Job gives them these fine-grained admin permissions instead, in the Keycloak admin console under **Permissions**:
 
 | Permission | On | Scopes | For |
 |---|---|---|---|
@@ -123,7 +123,7 @@ The usual reasons:
 - **Neither the client nor the admin can log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.
-- **The service account of the dashboard client lacks a role.** Once fine-grained admin permissions are on, Keycloak lets only an admin of the master realm give a role of `realm-management`. The Job gives the roles before it turns them on, so this happens only where they were on before the first run, or where someone took a role away since. Log in at the master realm's console, and give the roles by hand: **Clients** > the dashboard client > **Service account roles** > **Assign role** > **Client roles**.
+- **The service account of the dashboard client lacks a role.** Once fine-grained admin permissions are on, Keycloak refuses the setup client when it gives a role of `realm-management`. The Job gives the roles before it turns them on, so this happens only where they were on before the first run, or where someone took a role away since. Log in to the admin console as Keycloak's admin, and give the roles by hand: **Clients** > the dashboard client > **Service account roles** > **Assign role** > **Client roles**.
 
 After fixing the cause, run the upgrade again.
 

@@ -1,17 +1,4 @@
 {{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled }}
-{{- /*
-The settings the Job brings an existing realm to, taken from the realm this
-chart seeds a new Keycloak with, so the two cannot drift apart: every client
-role mapper (the roles claim and harbor_roles), every client role each group
-holds (Harbor's admin role on its admin group), and the Admin API's client
-scope on each client that has it among its default scopes (the dashboard's,
-which Keycloak 26.8.2 gives to its own admin clients only), and the roles of
-each service account but the Job's own, which it checks as it logs in. What the
-realm leaves out, such as Harbor's mappers without Harbor, the Job leaves out
-too. Two things are here only: the admin permissions, which refer to a client
-by the id Keycloak gives it, so files/keycloak-realm.json cannot have them, and
-the mapper an earlier chart gave the Harbor client, for the Job to remove.
-*/ -}}
 {{- $realm := include "otterscale.keycloakSetup.realm" . | fromJson }}
 {{- $name := include "otterscale.keycloakSetup.name" . }}
 apiVersion: v1
@@ -27,11 +14,8 @@ data:
     {{- .Files.Get "files/keycloak-common.sh" | nindent 4 }}
   setup.sh: |
     {{- .Files.Get "files/keycloak-setup.sh" | nindent 4 }}
-  # What templates/keycloak-group-cleanup-cronjob.yaml runs, with common.sh.
   group-cleanup.sh: |
     {{- .Files.Get "files/keycloak-group-cleanup.sh" | nindent 4 }}
-  # The client the Job logs in as, as the realm has it, for the Job to make
-  # it when it is missing. Its secret stays in its Secret.
   setup-client.json: |
     {{- range $client := $realm.clients }}
     {{- if eq $client.clientId (include "otterscale.keycloakSetup.clientId" $) }}
@@ -59,8 +43,6 @@ data:
     {{- end }}
     {{- end }}
     {{- end }}
-    {{- /* The Job's own client is among them; it has the scope before the
-    plan runs, as it logs in, so its line only confirms it. */}}
     {{- $adminApiScope := include "otterscale.keycloak.adminApiScope" . }}
     {{- range $client := $realm.clients }}
     {{- if has $adminApiScope ($client.defaultClientScopes | default list) }}
@@ -74,10 +56,9 @@ data:
     {{- end }}
     {{- end }}
     {{- end }}
-    {{- /* Who may do what in Keycloak's Admin API, on the dashboard client
-    and the groups only. Keycloak lets a request through only when every
-    permission for that scope passes, and has no strategy but UNANIMOUS for a
-    permission, so view has one permission, with a policy that takes either. */}}
+    {{- /* Keycloak lets a request through only when every permission for that
+    scope passes, and has no strategy but UNANIMOUS for a permission, so view
+    has one permission, with a policy that takes either. */}}
     {{- $dashboard := .Values.keycloakRealm.clients.dashboard.id }}
     {{- range $setting := list
       (list "admin-permissions")
@@ -90,10 +71,6 @@ data:
     }}
     {{ join "\t" $setting }}
     {{- end }}
-    {{- /* An earlier chart gave Harbor's tokens the groups claim, which Harbor
-    no longer reads, and in which server v1.6.1 takes a group named "admin" as
-    a platform admin. Last, since the Harbor an upgrade replaces still reads
-    it. */}}
     {{- if .Values.harbor.enabled }}
     {{ join "\t" (list "no-mapper" .Values.keycloakRealm.clients.harbor.id "groups-mapper" "oidc-group-membership-mapper") }}
     {{- end }}
@@ -107,13 +84,10 @@ metadata:
     {{- include "otterscale.labels" . | nindent 4 }}
     app.kubernetes.io/component: keycloak-setup
   annotations:
-    # Helm waits for the Job and fails the install or upgrade when it fails.
-    # The Job stays until the next run, so its log shows what it changed.
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
   backoffLimit: 0
-  # A backstop only: the script gives up waiting for Keycloak by itself.
   activeDeadlineSeconds: {{ add .Values.keycloakSetup.waitSeconds 300 }}
   template:
     metadata:
@@ -136,7 +110,6 @@ spec:
           command: ["/bin/bash", "/etc/keycloak-setup/setup.sh"]
           env:
             {{- include "otterscale.keycloakSetup.clientEnv" . | nindent 12 }}
-            # What the client needs.
             - name: KEYCLOAK_SETUP_CLIENT_FILE
               value: /etc/keycloak-setup/setup-client.json
             - name: KEYCLOAK_SETUP_CLIENT_ROLES
@@ -147,15 +120,13 @@ spec:
               value: {{ include "otterscale.keycloak.adminApiScope" . | quote }}
             - name: KEYCLOAK_SETUP_CLIENT_SECRET_NAME
               value: {{ include "otterscale.keycloakSetup.clientSecretName" . | quote }}
-            # Keycloak's own admin credentials, from where Keycloak reads them:
-            # only to make or repair the client when it cannot log in. kcadm.sh
-            # reads the password from KC_CLI_PASSWORD, so it is never an
-            # argument either.
             - name: KEYCLOAK_ADMIN_USER
               valueFrom:
                 configMapKeyRef:
                   name: {{ include "otterscale.keycloak.envConfigMapName" . }}
                   key: KC_BOOTSTRAP_ADMIN_USERNAME
+            # kcadm.sh reads the password from KC_CLI_PASSWORD, so it is never an
+            # argument either.
             - name: KC_CLI_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -163,13 +134,10 @@ spec:
                   key: KC_BOOTSTRAP_ADMIN_PASSWORD
             - name: KEYCLOAK_ADMIN_SECRET
               value: {{ include "otterscale.keycloak.adminSecretName" . | quote }}
-            # Printed when neither the client nor the admin can log in.
             - name: KEYCLOAK_SETUP_MANUAL_STEPS
               value: /etc/keycloak-setup/manual-steps.md
             - name: KEYCLOAK_SETUP_MANUAL_STEPS_SOURCE
               value: {{ include "otterscale.keycloakSetup.manualStepsSource" . | quote }}
-            # What the steps' <release>, <namespace>, <keycloak> and <console>
-            # stand for here.
             - name: KEYCLOAK_SETUP_RELEASE
               value: {{ .Release.Name | quote }}
             - name: KEYCLOAK_SETUP_NAMESPACE
@@ -182,10 +150,8 @@ spec:
               value: {{ .Values.keycloakSetup.waitSeconds | quote }}
             - name: KEYCLOAK_SETUP_PLAN
               value: /etc/keycloak-setup/plan.tsv
-            # Helm reports only that the Job failed; the reason is in its log.
             - name: KEYCLOAK_SETUP_LOG_COMMAND
               value: {{ printf "kubectl -n %s logs job/%s" .Release.Namespace $name | quote }}
-          # The last lines of the log become the pod's termination message.
           terminationMessagePolicy: FallbackToLogsOnError
           securityContext:
             allowPrivilegeEscalation: false

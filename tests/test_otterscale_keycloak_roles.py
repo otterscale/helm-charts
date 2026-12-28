@@ -1,10 +1,3 @@
-"""otterscale seeds the Keycloak realm and Harbor's OIDC settings so that the
-dashboard client's roles are the only authorization names: the roles claim the
-server reads holds only that client's roles, and Harbor reads the same roles
-from a top-level harbor_roles claim, its admins being the holders of a client
-role named after harborOIDC.adminGroup. Harbor reads those settings only at
-startup, so these tests also pin the side effect of Harbor's chart that makes
-every chart upgrade restart harbor-core."""
 import json
 import os
 import sys
@@ -50,9 +43,7 @@ def keycloak_roles_flags(mapper):
 def check_roles_claim_takes_dashboard_roles_only():
     # Without a client, Keycloak's client role mapper merges the user's roles
     # from every client into the claim: account's default roles, and any other
-    # client's "admin", which the server would take as a platform admin. Seen
-    # on Keycloak 26.8.2: a user's claim held account's three default roles,
-    # and another client's "admin" passed the server's platform admin check.
+    # client's "admin".
     for extra, dashboard in (([], DASHBOARD), (["--set", "keycloakRealm.clients.dashboard.id=hub"], "hub"),
                              (["--set", "harbor.enabled=false"], DASHBOARD)):
         realm = keycloak_roles_realm(render_otterscale(*extra))
@@ -84,10 +75,6 @@ def check_harbor_roles_claim():
 
 
 def check_tokens_have_no_keycloak_groups():
-    # A server that turns a token's groups into cluster groups, as v1.6.1 does,
-    # would take a Keycloak group named "admin" as a platform admin. It also
-    # takes a token of the Harbor client whose user has a role of the dashboard
-    # client: Keycloak then puts the dashboard client in the token's audience.
     realm = keycloak_roles_realm(render_otterscale())
     for client_id in (DASHBOARD, HARBOR):
         client = keycloak_client(realm, client_id)
@@ -115,14 +102,11 @@ def check_harbor_admin_client_role():
 
 
 def check_dashboard_knows_the_harbor_admin_grant():
-    # It must be the role that makes Harbor admins, whatever it is named: the
-    # dashboard refuses to create, assign or delete a grant of that name.
     for extra, group in (([], "harbor_admin"), (["--set", "harborOIDC.adminGroup=registry-admins"], "registry-admins")):
         d = render_otterscale(*extra)
         config = find(d, "ConfigMap", f"{RELEASE}-dashboard-config")["data"]
         assert config["HARBOR_ADMIN_GRANT"] == group, (extra, config)
         assert keycloak_roles_harbor_config(d)["oidc_admin_group"] == group, extra
-    # Keycloak keeps the role when Harbor goes, and Harbor may come later.
     config = find(render_otterscale("--set", "harbor.enabled=false"), "ConfigMap", f"{RELEASE}-dashboard-config")
     assert config["data"]["HARBOR_ADMIN_GRANT"] == "harbor_admin", config["data"]
     config = find(render_otterscale("--set", "keycloak.enabled=false"), "ConfigMap", f"{RELEASE}-dashboard-config")
@@ -130,8 +114,6 @@ def check_dashboard_knows_the_harbor_admin_grant():
 
 
 def check_admin_group_is_not_admin():
-    # The dashboard client's "admin" role already exists and makes its holders
-    # platform admins; Harbor's admin role must be another one.
     r = template(RELEASE, CHART, NS, *REQUIRED, "--set", "harborOIDC.adminGroup=admin")
     assert r.returncode != 0 and "harborOIDC.adminGroup" in r.stderr, r.stderr[:300]
     r = template(RELEASE, CHART, NS, *REQUIRED, "--set", "harborOIDC.adminGroup=admin", "--set", "harbor.enabled=false")
@@ -142,8 +124,6 @@ def check_admin_group_is_not_admin():
 
 
 def check_harbor_reads_harbor_roles():
-    # harborOIDC.groupsClaim is a value of earlier charts that a values file
-    # may still carry: it is ignored.
     for extra in ([], ["--set", "harborOIDC.groupsClaim=groups"]):
         d = render_otterscale(*extra)
         config = keycloak_roles_harbor_config(d)
@@ -168,8 +148,6 @@ def check_harbor_core_restarts_on_every_render():
 
     first, second = templates()
     assert first != second, "harbor-core's pod template is the same across two renders"
-    # The control: with the token certificate pinned too, nothing else differs,
-    # so the difference above is that certificate.
     first, second = templates("--set", "harbor.core.tokenKey=k", "--set", "harbor.core.tokenCert=c")
     assert first == second, "harbor-core's pod template differs for a reason other than the token certificate"
 
@@ -180,8 +158,6 @@ def check_without_harbor():
     text = json.dumps(realm)
     assert ROLES_CLAIM not in text, "harbor_roles without Harbor"
     assert "harbor_admin" not in text, "harbor_admin without Harbor"
-    # Besides the dashboard's, only the client the setup Job logs in as, by
-    # the name the chart gives the Job.
     job = find(d, "Job", f"{RELEASE}-keycloak-setup")["spec"]["template"]["spec"]["containers"][0]
     setup = [e["value"] for e in job["env"] if e["name"] == "KEYCLOAK_SETUP_CLIENT"]
     assert [c["clientId"] for c in realm["clients"]] == [DASHBOARD, *setup], realm["clients"]

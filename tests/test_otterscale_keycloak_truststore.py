@@ -1,6 +1,3 @@
-"""Keycloak loads every file of conf/truststores when it starts. otterscale
-mounts a Secret there that the installer may make by hand, for the CA of an
-LDAPS server; without the Secret, Keycloak must start as before."""
 import os
 import sys
 
@@ -16,7 +13,6 @@ TRUSTSTORES = "/opt/keycloak/conf/truststores"
 
 
 def keycloak_truststore_volume(docs, keycloak):
-    """The volume mounted where Keycloak looks for CAs."""
     pod = find(docs, "StatefulSet", keycloak)["spec"]["template"]["spec"]
     mounts = [m for m in container(pod, "keycloak")["volumeMounts"] if m["mountPath"] == TRUSTSTORES]
     assert len(mounts) == 1 and mounts[0]["readOnly"] is True and "subPath" not in mounts[0], mounts
@@ -33,7 +29,6 @@ def check_truststore_secret_is_optional():
 
 
 def check_chart_does_not_make_the_secret():
-    # One the chart rendered would replace the installer's on an upgrade.
     names = [d["metadata"]["name"] for d in render_otterscale() if d["kind"] == "Secret"]
     assert f"{RELEASE}-keycloak-truststore" not in names, names
 

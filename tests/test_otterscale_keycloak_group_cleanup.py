@@ -1,8 +1,3 @@
-"""otterscale runs a CronJob that deletes the Keycloak groups of an AD or LDAP
-server that have been gone from it for 30 days. These tests check what the
-CronJob is given, and which groups files/keycloak-group-cleanup.sh changes:
-it runs here against a stand-in for kcadm.sh that prints what Keycloak 26.8.2
-does."""
 import datetime
 import json
 import os
@@ -28,7 +23,6 @@ def cleanup_pod(docs):
 
 
 def cleanup_scripts(docs):
-    """The files next to the script the CronJob runs, and the script's name."""
     pod = cleanup_pod(docs)
     c = container(pod, "keycloak-group-cleanup")
     folder, script = os.path.split(c["command"][-1])
@@ -70,18 +64,15 @@ def check_uses_the_setup_jobs_image_and_client_but_not_the_admin():
 
 
 def check_name_fits_a_cronjob():
-    # Kubernetes refuses a CronJob name longer than 52 characters.
     release = "a" * 45
     names = [d["metadata"]["name"] for d in render(release, CHART, NS, *REQUIRED) if d["kind"] == "CronJob"]
     assert [n for n in names if n.startswith("aaa")], names
     assert all(len(n) <= 52 and not n.endswith("-") for n in names), names
 
 
-# --- What the script does -------------------------------------------------
 
 AD = "sAMAccountName,distinguishedName"
 KCADM = '''#!/usr/bin/env python3
-"""Answers what the script reads from Keycloak, and records what it changes."""
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 args = sys.argv[1:]
@@ -127,7 +118,6 @@ def printed(value, indent=""):
 
 
 def server(*has, attributes=AD, added=None, failed=0, answers=True):
-    """One that has these groups, and says that it added so many of them."""
     result = {"added": len(has) if added is None else added, "failed": failed}
     return {"groups": printed([{"name": n} for n in has]), "attributes": attributes,
             "sync": printed(result) if answers else None}
@@ -141,16 +131,12 @@ def group(name, since=None, subgroups=0, **attributes):
 
 
 def cleanup(servers, *groups, refuse="", status=0):
-    """Runs the script on a Keycloak with these servers and top-level groups,
-    which refuses requests for the path refuse. Returns what it changed besides
-    its own mapper and group, and its log."""
     data, script = SCRIPTS
     with tempfile.TemporaryDirectory() as tmp:
         def write(name, text):
             with open(os.path.join(tmp, name), "w") as f:
                 f.write(text)
         for name in (script, "common.sh"):
-            # Nothing of the script changes but where its files are.
             text = data[name].replace("=/tmp/", f"={tmp}/").replace("/opt/keycloak/bin/kcadm.sh", f"{tmp}/kcadm")
             write(name, text)
         write("kcadm", KCADM)
@@ -175,9 +161,7 @@ def check_marks_then_deletes_a_group_that_is_gone():
         ([group("gone", day(29))], []),
         ([group("gone", day(30))], ["delete groups/0-gone"]),
         ([group("here", day(90))], ["update groups/0-here -d attributes.missing-since"]),
-        # What a person wrote there does not count as 30 days.
         ([group("gone", "last year")], [mark("gone")]),
-        # Its subgroups would go with it.
         ([group("gone", day(30), subgroups=1)], []),
     ]:
         changes, log = cleanup(here, *groups)
@@ -188,7 +172,6 @@ def check_leaves_keycloaks_own_groups_alone():
     own = [group("harbor_admin", description=["made by the chart"]), group("half", day(90), sAMAccountName=["half"])]
     changes, log = cleanup({"ad": server("here")}, *own)
     assert changes == [], (changes, log)
-    # Without attributes to tell them apart, every group could be Keycloak's.
     changes, log = cleanup({"ad": server("here", attributes="")}, group("gone", day(90)), *own)
     assert changes == [] and "brings no attributes along" in log, (changes, log)
 
@@ -209,11 +192,9 @@ def check_a_group_of_any_server_is_not_gone():
 
 
 def check_failures_are_in_the_log():
-    # The CronJob shows only that a run failed.
     for refuse, step in (("credentials", "log in as client setup"), ("components/mapper-ad", "read the group mapper")):
         changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), refuse=refuse, status=1)
         assert changes == [] and f'FAILED: step "{step}' in log and "403" in log, (refuse, changes, log)
-    # One group that Keycloak does not let it change does not keep the others.
     changes, log = cleanup({"ad": server("here")}, group("a", day(30)), group("b", day(30)),
                            refuse="groups/0-a", status=1)
     assert changes == ["delete groups/0-b"] and "failed to delete group \"a\"" in log and "FAILED" in log, (changes, log)

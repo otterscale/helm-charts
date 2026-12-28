@@ -1,39 +1,4 @@
 #!/bin/bash
-# Brings an existing Keycloak realm to the settings in the plan, which
-# templates/keycloak-setup-job.yaml takes from files/keycloak-realm.json:
-# --import-realm seeds only a realm that does not exist yet, so a realm from an
-# earlier chart never gets them otherwise. Checks each setting first and
-# changes only what differs, so a run against a realm that has them changes
-# nothing. Runs in Keycloak's own image, for kcadm.sh.
-#
-# Logs in as a client of the realm made for this Job (KEYCLOAK_SETUP_CLIENT).
-# When that client cannot log in or lacks a role it needs, as on the first
-# upgrade from a chart without it, logs in as Keycloak's admin once to make or
-# repair it, then goes on as the client. When neither can log in, prints the
-# steps to make the client by hand.
-#
-# Environment: that of common.sh, KEYCLOAK_SETUP_CLIENT_FILE (the client's
-# settings), KEYCLOAK_SETUP_CLIENT_ROLES (its roles of
-# KEYCLOAK_REALM_MANAGEMENT), KEYCLOAK_ADMIN_API_SCOPE, KEYCLOAK_ADMIN_USER, KC_CLI_PASSWORD (the admin password, which kcadm.sh
-# reads by itself), KEYCLOAK_WAIT_SECONDS, KEYCLOAK_SETUP_PLAN,
-# KEYCLOAK_SETUP_MANUAL_STEPS (the steps to print); named in messages only:
-# KEYCLOAK_SETUP_CLIENT_SECRET_NAME, KEYCLOAK_ADMIN_SECRET,
-# KEYCLOAK_SETUP_LOG_COMMAND, KEYCLOAK_SETUP_MANUAL_STEPS_SOURCE,
-# KEYCLOAK_SETUP_RELEASE, KEYCLOAK_SETUP_NAMESPACE, KEYCLOAK_SETUP_KEYCLOAK,
-# KEYCLOAK_CONSOLE_URL.
-#
-# The plan has one setting per line, tab-separated:
-#   mapper <clientId> <name> <protocol> <protocolMapper> <key=value>...
-#   group-role <group> <clientId> <role>
-#   admin-api-scope <clientId>
-#   service-account-roles <clientId> <clientId of the roles> <role>...
-#   admin-permissions
-#   policy <type> <name> <key=value>...
-#   permission <type> <name> <key=value>...
-#   no-mapper <clientId> <name> <protocolMapper>
-# policy and permission need admin-permissions before them, and
-# service-account-roles goes before it: see ensure_service_account_roles. See
-# ensure_authz for their keys.
 set -uo pipefail
 
 LOG_NAME=keycloak-setup
@@ -41,8 +6,6 @@ LOG_NAME=keycloak-setup
 . "${BASH_SOURCE[0]%/*}/common.sh"
 
 ADMIN_KCADM_CONFIG=/tmp/kcadm-admin.config
-# Present when Keycloak answered, and turned down both the client and the
-# admin.
 NO_LOGIN_FILE=/tmp/keycloak-setup.no-login
 ATTEMPTS=3
 RETRY_SECONDS=10
@@ -50,17 +13,11 @@ HTTP_TIMEOUT_SECONDS=10
 REALM_MANAGEMENT=$KEYCLOAK_REALM_MANAGEMENT
 FIX_HINT="Helm shows only that the job failed; this log has the reason: $KEYCLOAK_SETUP_LOG_COMMAND. Fix the cause and upgrade again, or set it by hand and turn this job off with keycloakSetup.enabled=false: see \"Keycloak setup job\" in the README.md of the otterscale chart."
 
-# As the admin, only to make or repair the client. stdin is passed on, for
-# the client secret, which must not be an argument. Without the client's
-# secret in the environment: kcadm.sh 26.8.2 reads KC_CLI_CLIENT_SECRET only
-# for a client login (BaseConfigCredentialsCmd), but the admin's calls have no
-# use for it either way.
-admin_kcadm_bare() { env -u KC_CLI_CLIENT_SECRET "$KCADM" "$@" --config "$ADMIN_KCADM_CONFIG"; }
-# shellcheck disable=SC2317 # called through must and id_of
+admin_kcadm_bare() { "$KCADM" "$@" --config "$ADMIN_KCADM_CONFIG"; }
+# shellcheck disable=SC2317,SC2329 # called through must and id_of
 admin_kcadm() { admin_kcadm_bare "$@" -r "$KEYCLOAK_REALM"; }
 
-# http_status URL: the HTTP status of GET URL, by bash's /dev/tcp, since the
-# image has no curl. Empty when nothing answers within HTTP_TIMEOUT_SECONDS.
+# By bash's /dev/tcp, since the image has no curl.
 http_status() {
 	local rest=${1#http://} hostport path host port
 	hostport=${rest%%/*}
@@ -75,8 +32,6 @@ http_status() {
 		read -r _ status _ <&3 && printf "%s" "$status"' "$host" "$port" "$path" 2>/dev/null
 }
 
-# wait_for_keycloak DEADLINE: until Keycloak serves its master realm, at most
-# until SECONDS reaches DEADLINE.
 wait_for_keycloak() {
 	log "waiting for Keycloak at $KEYCLOAK_URL"
 	until [[ $(http_status "$KEYCLOAK_URL/realms/master") == 200 ]]; do
@@ -87,21 +42,15 @@ wait_for_keycloak() {
 	done
 }
 
-# id_of KCADM_FN CLIENT_ID: Keycloak's id of the client, empty when the realm
-# has none. Fails when Keycloak refuses to tell.
 id_of() {
 	"$1" get clients -q "clientId=$2" --fields id --format csv --noquotes
 }
 
-# cannot_tell OUTPUT: why the client's roles are unknown, from the OUTPUT of
-# the read that failed.
 cannot_tell() {
 	printf 'it cannot tell whether it holds %s of %s (%s)' \
 		"$KEYCLOAK_SETUP_CLIENT_ROLES" "$REALM_MANAGEMENT" "${1##*$'\n'}"
 }
 
-# client_ready: logs in as the client and checks that it holds every role the
-# run needs. When not, prints why and returns 1.
 client_ready() {
 	local out cid user rm have role missing=()
 	out=$(log_in 2>&1) || {
@@ -129,19 +78,13 @@ client_ready() {
 	fi
 }
 
-# json_string VALUE: VALUE as a JSON string.
 json_string() {
 	local s=${1//\\/\\\\}
 	printf '"%s"' "${s//\"/\\\"}"
 }
 
-# add_admin_api_scope KCADM_FN CLIENT_ID CLIENT_UUID: the client has the Admin
-# API's client scope among its default ones, by KCADM_FN (admin_kcadm or
-# realm_kcadm). Keycloak does not make a scope default while the client has it
-# as optional: it answers success and changes nothing. As optional the scope
-# reaches no token that does not ask for it, so it is moved, which takes
-# nothing away. Reads the default scopes again after, to fail rather than log
-# a change that did not happen.
+# Keycloak does not make a scope default while the client has it as optional: it
+# answers success and changes nothing.
 add_admin_api_scope() {
 	local kcadm=$1 client=$2 cid=$3 scope=$KEYCLOAK_ADMIN_API_SCOPE scopes optional scope_id
 	scopes=$(must "read the default client scopes of client $client" "$kcadm" get \
@@ -172,8 +115,6 @@ add_admin_api_scope() {
 	log "client $client: added default client scope $scope"
 }
 
-# repair_client: as the admin, makes the client, or brings an existing one to
-# its settings: the secret in its Secret, its scopes and roles.
 repair_client() {
 	local client=$KEYCLOAK_SETUP_CLIENT cid user role roles=()
 	must "find realm $KEYCLOAK_REALM" admin_kcadm_bare get "realms/$KEYCLOAK_REALM" --fields realm \
@@ -205,7 +146,6 @@ repair_client() {
 	log "client $client: holds $KEYCLOAK_SETUP_CLIENT_ROLES of $REALM_MANAGEMENT"
 }
 
-# login: as the client, after making or repairing it as the admin if need be.
 login() {
 	local why admin
 	if why=$(client_ready); then
@@ -215,8 +155,6 @@ login() {
 	log "client $KEYCLOAK_SETUP_CLIENT is not ready ($why); logging in as $KEYCLOAK_ADMIN_USER of the master realm to check it"
 	if ! admin=$(admin_kcadm_bare config credentials --server "$KEYCLOAK_URL" --realm master \
 		--user "$KEYCLOAK_ADMIN_USER" </dev/null 2>&1); then
-		# Only a Keycloak that answers can have turned the two down: one that
-		# stopped answering, as while an upgrade replaces its pod, is retried.
 		if [[ $(http_status "$KEYCLOAK_URL/realms/master") != 200 ]]; then
 			fail "log in to Keycloak" "Keycloak stopped answering at $KEYCLOAK_URL (${admin##*$'\n'})"
 		fi
@@ -229,7 +167,6 @@ login() {
 	log "logged in as client $KEYCLOAK_SETUP_CLIENT"
 }
 
-# client_uuid CLIENT_ID: Keycloak's id of the client.
 client_uuid() {
 	local uuid
 	uuid=$(must "find client $1" id_of realm_kcadm "$1") || exit 1
@@ -237,19 +174,12 @@ client_uuid() {
 	printf '%s' "$uuid"
 }
 
-# client_role CLIENT_ID ROLE: Keycloak's id of the client's role.
 client_role() {
 	local cid
 	cid=$(client_uuid "$1") || exit 1
 	must "find role $2 of client $1" realm_kcadm get "clients/$cid/roles/$2" --fields id --format csv --noquotes
 }
 
-# ensure_mapper CLIENT_ID NAME PROTOCOL PROTOCOL_MAPPER KEY=VALUE...
-# Only the keys given are compared and set: Keycloak adds keys of its own to a
-# mapper's config, and an admin may have added others. Keycloak 26.8.2, for
-# one, writes multivalued into a group membership mapper on every token it
-# issues (GroupMembershipMapper.setClaim: "force multivalued as the attribute
-# is not defined for this mapper").
 ensure_mapper() {
 	local client=$1 name=$2 protocol=$3 type=$4
 	shift 4
@@ -290,9 +220,6 @@ ensure_mapper() {
 	log "client $client: updated mapper $name"
 }
 
-# ensure_no_mapper CLIENT_ID NAME PROTOCOL_MAPPER: the client has no mapper of
-# that name and type. One of that name and another type is not the chart's, and
-# stays.
 ensure_no_mapper() {
 	local client=$1 name=$2 type=$3 cid mappers row mapper_id=''
 	cid=$(client_uuid "$client") || exit 1
@@ -310,8 +237,6 @@ ensure_no_mapper() {
 	log "client $client: removed mapper $name"
 }
 
-# ensure_group_role GROUP CLIENT_ID ROLE: the top-level group exists and holds
-# the client role, which exists.
 ensure_group_role() {
 	local group=$1 client=$2 role=$3 cid roles groups id path gid=''
 	cid=$(client_uuid "$client") || exit 1
@@ -343,18 +268,12 @@ ensure_group_role() {
 	log "group /$group: given role $role of client $client"
 }
 
-# ensure_admin_api_scope CLIENT_ID: the client has the Admin API's client scope
-# among its default ones. Keycloak 26.8.2 makes it in every realm on its
-# upgrade, but gives it only to its own admin clients: a client that calls the
-# Admin API, such as the dashboard's, gets 401 until it has it.
 ensure_admin_api_scope() {
 	local cid
 	cid=$(client_uuid "$1") || exit 1
 	add_admin_api_scope realm_kcadm "$1" "$cid"
 }
 
-# service_account CLIENT_ID: Keycloak's id of the user of the client's service
-# account.
 service_account() {
 	local cid
 	cid=$(client_uuid "$1") || exit 1
@@ -362,10 +281,7 @@ service_account() {
 		--fields id --format csv --noquotes
 }
 
-# ensure_service_account_roles CLIENT_ID FROM ROLE...: the client's service
-# account has the roles of client FROM. Once admin permissions are on, Keycloak
-# 26.8.2 lets only an admin of the master realm give a role of
-# realm-management (403 for any other), so the plan has this before them.
+# Once admin permissions are on, Keycloak 26.8.2 refuses this client (403).
 ensure_service_account_roles() {
 	local client=$1 from=$2 user from_cid have role out
 	shift 2
@@ -380,14 +296,11 @@ ensure_service_account_roles() {
 		fi
 		out=$(realm_kcadm add-roles --uid "$user" --cclientid "$from" --rolename "$role" 2>&1) ||
 			fail "give the service account of client $client role $role of $from" \
-				"$out. Where the realm's Admin Permissions are on already, only an admin of the master realm can: Clients > $client > Service account roles > Assign role"
+				"$out. Where the realm's Admin Permissions are on already, Keycloak refuses this client. Give the role as Keycloak's admin: Clients > $client > Service account roles > Assign role"
 		log "client $client: gave its service account role $role of $from"
 	done
 }
 
-# ensure_admin_permissions: Keycloak's fine-grained admin permissions are on
-# for the realm. Sets AUTHZ, where the policies and permissions are. Sends that
-# one setting only: a merge would send back the whole realm.
 ensure_admin_permissions() {
 	local on cid
 	on=$(must "read whether admin permissions are on" kcadm get "realms/$KEYCLOAK_REALM" \
@@ -403,19 +316,8 @@ ensure_admin_permissions() {
 	AUTHZ=clients/$cid/authz/resource-server
 }
 
-# sorted_list: the lines of stdin, sorted and joined by commas.
 sorted_list() { sort | paste -sd, -; }
 
-# ensure_authz KIND TYPE NAME KEY=VALUE...: the admin permissions have the
-# policy or permission (KIND) NAME with these settings and no others. The keys
-# are those of Keycloak's API, with names in place of its ids:
-#   roles=<clientId>/<role>   whoever holds the role, also through a group
-#   users=<clientId>          that client's service account
-#   policies=<name>,...       the policies it combines
-#   decisionStrategy=...      how; UNANIMOUS (all of them) when left out
-#   resourceType=<type>       what a permission is for
-#   resources=<clientId>      the one client, or <type> for all of that type
-#   scopes=<scope>,...        what it lets do
 ensure_authz() {
 	local kind=$1 type=$2 name=$3 strategy=UNANIMOUS settings='' links=() kv value resource_type=''
 	local link rows row id='' want got body names
@@ -480,7 +382,6 @@ ensure_authz() {
 	log "admin permissions: updated $kind $name"
 }
 
-# configure DEADLINE: one run through the plan.
 configure() {
 	local fields
 	wait_for_keycloak "$1"
@@ -500,12 +401,9 @@ configure() {
 	done <"$KEYCLOAK_SETUP_PLAN"
 }
 
-# Keycloak can stop answering mid-run while an upgrade replaces its pod, so a
-# failed run is tried again, waiting for Keycloak again until the same deadline.
 # The reason comes last: the pod's termination message is the log's last lines.
 main() {
 	local deadline=$((SECONDS + KEYCLOAK_WAIT_SECONDS)) attempt
-	# The admin's token goes, however the run ends.
 	trap 'rm -f "$ADMIN_KCADM_CONFIG"' EXIT
 	for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
 		rm -f "$ERROR_FILE" "$NO_LOGIN_FILE"

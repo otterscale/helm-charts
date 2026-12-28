@@ -1,7 +1,3 @@
-"""otterscale-agent binds cluster-admin to the users and groups in clusterAdmin.
-Both lists hold the names Kubernetes sees: a user's OIDC subject, and a group's
-full name, prefix included (oidc:<client role>). With neither, there is no
-binding at all."""
 import os
 import sys
 

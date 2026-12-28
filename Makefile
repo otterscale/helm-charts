@@ -32,8 +32,6 @@ clean:
 	@echo "removed vendored charts/ directories"
 
 ## test: render tests (needs helm and python3 with PyYAML)
-# The subcharts of prometheus-stack and otterscale are not committed; fetch
-# them once if they are missing (needs their repos added, see tests/README.md).
 test:
 	@ls $(ROOT)/prometheus-stack/charts/*.tgz >/dev/null 2>&1 || $(HELM) dependency build $(ROOT)/prometheus-stack
 	@ls $(ROOT)/otterscale/charts/*.tgz >/dev/null 2>&1 || $(HELM) dependency build $(ROOT)/otterscale

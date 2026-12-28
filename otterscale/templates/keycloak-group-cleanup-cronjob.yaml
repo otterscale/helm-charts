@@ -10,7 +10,6 @@ metadata:
     app.kubernetes.io/component: keycloak-group-cleanup
 spec:
   schedule: {{ .Values.keycloakSetup.groupCleanup.schedule | quote }}
-  # Two runs would remove each other's group mapper.
   concurrencyPolicy: Forbid
   jobTemplate:
     metadata:
@@ -18,11 +17,8 @@ spec:
         {{- include "otterscale.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: keycloak-group-cleanup
     spec:
-      # The next day's run is the retry.
       backoffLimit: 0
-      # Three days of logs, also of a failed run.
       ttlSecondsAfterFinished: 259200
-      # 2,000 groups take a minute, and each one to change a second or two.
       activeDeadlineSeconds: 3600
       template:
         metadata:

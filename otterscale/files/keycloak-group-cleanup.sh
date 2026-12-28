@@ -1,30 +1,10 @@
 #!/bin/bash
-# Deletes the Keycloak groups that came from a directory (AD or LDAP) and have
-# been gone from it for MISSING_DAYS days in a row. The directory's own group
-# sync should not delete groups: a directory it cannot read for a moment would
-# then lose every role that its groups hold.
-#
-# The first run that misses a group writes the date to the group's attribute
-# MISSING. A later run removes the date when the group is back, or deletes the
-# group when the date is old enough. A run changes nothing when it cannot tell
-# which groups are gone: when a directory did not sync, or synced no group.
-#
-# It never connects to a directory itself. For each group mapper, it has
-# Keycloak sync a copy of the mapper into an empty group, CHECK, reads the
-# names there, and removes both. The next run removes what a stopped one left.
-#
-# A group counts as one from a directory when it is at the top level and has
-# every attribute that a group mapper brings along. Any other group, such as
-# Harbor's admin group, is left alone.
-#
-# Environment: that of common.sh.
 set -uo pipefail
 
 LOG_NAME=keycloak-group-cleanup
 # shellcheck source=keycloak-common.sh
 . "${BASH_SOURCE[0]%/*}/common.sh"
 
-# The dashboard reads the attribute: a UTC date, YYYY-MM-DD.
 MISSING=missing-since
 MISSING_DAYS=30
 CHECK=otterscale-group-check
@@ -34,14 +14,14 @@ MAX=1000000
 
 TODAY=$(date -u +%F)
 
-declare -a mappers=() # <directory's id> <group mapper's id> <directory's name>
-declare -a brought=() # the attributes that a group mapper brings along
-declare -A seen=()    # the names of the groups that the directories have now
-checking=''           # set while CHECK may exist
-failed=0              # changes that Keycloak refused
+declare -a mappers=()
+declare -a brought=()
+declare -A seen=()
+checking=''
+failed=0
 
-# remove_check: the mapper first. Without its group, it would sync into the top
-# level, where the real groups are.
+# The mapper first. Without its group, it would sync into the top level, where
+# the real groups are.
 remove_check() {
 	local ids id path
 	ids=$(must "find group mapper $CHECK" realm_kcadm get components -q "name=$CHECK" \
@@ -58,7 +38,6 @@ remove_check() {
 	checking=''
 }
 
-# find_mappers: fills mappers and brought.
 find_mappers() {
 	local directories id name rows row attributes
 	directories=$(must "find the directories" realm_kcadm get components \
@@ -80,9 +59,6 @@ find_mappers() {
 	done <<<"$directories"
 }
 
-# see_groups DIRECTORY MAPPER NAME: adds what the mapper finds in the directory
-# now to seen. Prints why and returns 1 when that cannot tell which groups are
-# gone.
 see_groups() {
 	local directory=$1 mapper=$2 name=$3 group check result added names line count=0
 	checking=1
@@ -114,8 +90,6 @@ see_groups() {
 	fi
 }
 
-# change WHAT KCADM_ARGUMENT...: one change to one group. One that fails does not
-# keep the other groups from theirs.
 change() {
 	local what=$1 out
 	shift
@@ -127,8 +101,6 @@ change() {
 	fi
 }
 
-# origin: the attributes that a group mapper brought along to the group in has,
-# with their values. Fails when no mapper brought the group.
 origin() {
 	local attributes attribute values
 	for attributes in "${brought[@]}"; do
@@ -143,8 +115,6 @@ origin() {
 	return 1
 }
 
-# judge ID NAME SUBGROUPS: does to the group what seen and its attributes (has)
-# ask for.
 judge() {
 	local id=$1 name=$2 subgroups=$3 label since start
 	label=$(origin) || return 0
@@ -154,7 +124,6 @@ judge() {
 		[[ -z $since ]] || change "unmark $label: it is back" update "groups/$id" -d "attributes.$MISSING"
 		return
 	fi
-	# [ "2026-12-28" ], or something else that a person put there.
 	if ! [[ $since =~ ^\[\ \"([0-9]{4}-[0-9]{2}-[0-9]{2})\"\ \]$ ]] ||
 		! start=$(date -ud "${BASH_REMATCH[1]}" +%s 2>/dev/null); then
 		change "mark $label: missing since $TODAY" update "groups/$id" -s "attributes.$MISSING=[\"$TODAY\"]"
@@ -168,8 +137,8 @@ judge() {
 	change "delete $label: missing since $since" delete "groups/$id"
 }
 
-# judge_groups: every top-level group. Reads Keycloak's JSON, which has one field
-# on each line: a value may hold a comma, and an attribute more than one value.
+# Reads Keycloak's JSON, which has one field on each line: a value may hold a
+# comma, and an attribute more than one value.
 judge_groups() {
 	local groups line id='' name='' subgroups=0
 	local -A has=()

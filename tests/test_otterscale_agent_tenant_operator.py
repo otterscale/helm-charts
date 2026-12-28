@@ -1,9 +1,3 @@
-"""otterscale-agent installs tenant-operator from files/tenant-operator/install.yaml,
-the file tenant-operator's `make build-installer` writes. The chart renders every
-object in it as generated, except the operator's image, which comes from
-tenantOperator.images. The Workspace CRD in it carries the group list: each entry
-grants a workspace role to a group, and the API server rejects a malformed list
-when it is written."""
 import os
 import sys
 
@@ -55,7 +49,6 @@ def check_groups_list():
 
 
 def check_group_subject():
-    # The group's identity is its subject, as a member's is.
     properties = groups_schema(docs())["items"]["properties"]
     assert sorted(properties) == ["role", "subject"], sorted(properties)
     subject = properties["subject"]

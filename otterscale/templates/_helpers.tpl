@@ -108,10 +108,7 @@ app.kubernetes.io/component: frontend
 {{- end -}}
 
 {{- /*
-The top-level token claim Keycloak writes the dashboard client's roles into
-and Harbor reads its groups from. Not a value: the realm and Harbor's settings
-must agree on it, and the server's roles claim cannot double as it, since
-Harbor reads only a top-level claim.
+Harbor reads its groups only from a top-level claim.
 */ -}}
 {{- define "otterscale.harbor.rolesClaim" -}}
 harbor_roles
@@ -136,7 +133,6 @@ dials an IP sends no SNI for Envoy to match one against.
 {{- .Values.tunnel.externalURL -}}
 {{- end -}}
 
-{{- /* Keycloak's path prefix, without the trailing slash. */ -}}
 {{- define "otterscale.keycloak.relativePath" -}}
 {{- .Values.keycloak.http.relativePath | trimSuffix "/" -}}
 {{- end -}}
@@ -180,18 +176,12 @@ TCP
 {{- printf "%s%s/realms/%s" (include "otterscale.externalURL" .) (include "otterscale.keycloak.relativePath" .) .Values.keycloakRealm.name -}}
 {{- end -}}
 
-{{- /*
-The realm this chart seeds a new Keycloak with, as JSON. The setup Job takes
-the settings it brings an existing realm to from it too.
-*/ -}}
 {{- define "otterscale.keycloak.realm" -}}
 {{- tpl (.Files.Get "files/keycloak-realm.json") . -}}
 {{- end -}}
 
 {{- /*
-The same realm for what runs against it, which fails on a realm that does not
-parse: fromJson reports that as a map with only an Error key, and left alone,
-the Job would get an empty plan and no realm name.
+fromJson reports JSON that does not parse as a map with only an Error key.
 */ -}}
 {{- define "otterscale.keycloakSetup.realm" -}}
 {{- $realm := include "otterscale.keycloak.realm" . | fromJson -}}
@@ -204,34 +194,24 @@ the Job would get an empty plan and no realm name.
 {{- toJson $realm -}}
 {{- end -}}
 
-{{- /* Keycloak reads its admin user from this ConfigMap. */ -}}
 {{- define "otterscale.keycloak.envConfigMapName" -}}
 {{- printf "%s-env" (include "otterscale.keycloak.fullname" .) -}}
 {{- end -}}
 
-{{- /* Keycloak reads its admin password from this Secret. */ -}}
 {{- define "otterscale.keycloak.adminSecretName" -}}
 {{- printf "%s-admin" (include "otterscale.keycloak.fullname" .) -}}
 {{- end -}}
 
-{{- /*
-The client of the realm the setup Job logs in as, with its service account
-only. Not a value: the realm, the Job and the steps in README.md to make it by
-hand must agree on it.
-*/ -}}
 {{- define "otterscale.keycloakSetup.clientId" -}}
 otterscale-keycloak-setup
 {{- end -}}
 
-{{- /* Keycloak's built-in client that holds a realm's admin roles. */ -}}
 {{- define "otterscale.keycloak.realmManagementClient" -}}
 realm-management
 {{- end -}}
 
 {{- /*
-The roles of the realm-management client that the setup client's service
-account holds, space-separated: the fewest the Job runs with on Keycloak
-26.8.2. Without manage-clients it cannot find a client, without manage-users a
+Without manage-clients it cannot find a client, without manage-users a
 group, and without manage-realm it cannot add or change a mapper or set the
 admin permissions (Keycloak 26.8.2 takes manage-realm for that).
 */ -}}
@@ -247,7 +227,6 @@ later): a client without it in its scopes gets 401 for any request.
 kc-admin-api
 {{- end -}}
 
-{{- /* The key of a Keycloak client's secret in the Secret that holds it. */ -}}
 {{- define "otterscale.keycloak.clientSecretKey" -}}
 client-secret
 {{- end -}}
@@ -267,7 +246,6 @@ client-secret
 {{- printf "%s-setup" (include "otterscale.keycloak.fullname" .) -}}
 {{- end -}}
 
-{{- /* Keycloak's own image, for kcadm.sh: no other image to ship. */ -}}
 {{- define "otterscale.keycloakSetup.image" -}}
 {{- with .Values.keycloak.image -}}
 image: "{{ .repository }}{{ if .digest }}@{{ .digest }}{{ else }}:{{ .tag }}{{ end }}"
@@ -275,7 +253,6 @@ imagePullPolicy: {{ .pullPolicy }}
 {{- end -}}
 {{- end -}}
 
-{{- /* What files/keycloak-common.sh reads: Keycloak, and the setup client. */ -}}
 {{- define "otterscale.keycloakSetup.clientEnv" -}}
 - name: KEYCLOAK_URL
   value: {{ printf "http://%s-http:%v%s" (include "otterscale.keycloak.fullname" .) .Values.keycloak.service.httpPort (include "otterscale.keycloak.relativePath" .) | quote }}
@@ -292,18 +269,10 @@ imagePullPolicy: {{ .pullPolicy }}
       key: {{ include "otterscale.keycloak.clientSecretKey" . }}
 {{- end -}}
 
-{{- /*
-Keycloak's admin console. The master realm's is at master/console/ under it,
-and another realm's at <realm>/console/.
-*/ -}}
 {{- define "otterscale.keycloak.consoleURL" -}}
 {{- printf "%s%s/admin/" (include "otterscale.externalURL" .) (include "otterscale.keycloak.relativePath" .) -}}
 {{- end -}}
 
-{{- /*
-The steps to make the setup client by hand: the part of README.md between the
-markers below, its only copy. The Job prints them when it cannot log in.
-*/ -}}
 {{- define "otterscale.keycloakSetup.manualStepsBegin" -}}
 <!-- keycloak-setup-manual-steps:begin -->
 {{- end -}}
@@ -312,10 +281,6 @@ markers below, its only copy. The Job prints them when it cannot log in.
 <!-- keycloak-setup-manual-steps:end -->
 {{- end -}}
 
-{{- /*
-README.md split at the markers, as a JSON list: the part before them, the
-steps, and the rest. Fails unless each marker is there once, begin first.
-*/ -}}
 {{- define "otterscale.keycloakSetup.readmeParts" -}}
 {{- $readme := .Files.Get "README.md" -}}
 {{- $begin := include "otterscale.keycloakSetup.manualStepsBegin" . -}}
@@ -333,9 +298,8 @@ steps, and the rest. Fails unless each marker is there once, begin first.
 {{- end -}}
 
 {{- /*
-Where the steps are: README.md and the anchor GitHub gives the heading above
-them (lower case, punctuation but hyphens and underscores dropped, spaces to
-hyphens).
+The anchor GitHub gives a heading: lower case, punctuation but hyphens and
+underscores dropped, spaces to hyphens.
 */ -}}
 {{- define "otterscale.keycloakSetup.manualStepsSource" -}}
 {{- $before := index (include "otterscale.keycloakSetup.readmeParts" . | fromJsonArray) 0 -}}
