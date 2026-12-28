@@ -137,10 +137,10 @@ keycloakRealm:
 # settings files/keycloak-realm.json seeds a new one with, which keycloakRealm
 # cannot reach once the realm exists: the roles claim takes only the dashboard
 # client's roles; the dashboard client has the default client scope
-# kc-admin-api, moved out of its optional ones when it is there; its service
-# account and the platform admins may manage its roles in Keycloak and nothing
-# further; and, with Harbor, harbor_roles and Harbor's admin role. It changes
-# only what differs.
+# kc-admin-api, moved out of its optional ones when it is there; platform
+# admins may manage its roles and the groups in Keycloak, and its service
+# account may list them; and, with Harbor, harbor_roles and Harbor's admin role.
+# It changes only what differs.
 # When it cannot, the install or upgrade fails.
 # Logs in as the realm's client otterscale-keycloak-setup, which it makes with
 # the admin password when missing. Runs only with keycloak.enabled. See
@@ -195,8 +195,8 @@ harborOIDC:
 
   # adminGroup names both a Keycloak group and the dashboard client role
   # assigned to it; holders of the role become Harbor admins. The dashboard gets
-  # it as HARBOR_ADMIN_GRANT, to keep that role out of what it manages. Not "admin": that
-  # dashboard client role already makes its holders platform admins.
+  # it as HARBOR_ADMIN_GRANT, to keep that role out of what it manages. Not
+  # "admin": that dashboard client role already makes its holders platform admins.
   adminGroup: "harbor_admin"
   # INTERNAL WIRING: must match harbor.core.extraEnvVars.
   configSecretName: "otterscale-harbor-oidc-config"
