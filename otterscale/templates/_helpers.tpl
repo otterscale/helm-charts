@@ -271,6 +271,16 @@ imagePullPolicy: {{ .pullPolicy }}
       key: {{ include "otterscale.keycloak.clientSecretKey" . }}
 {{- end -}}
 
+{{- /*
+How long the cleanup keeps a group that is gone from its directory. Empty when
+the cleanup is off, and nothing deletes the group.
+*/ -}}
+{{- define "otterscale.keycloakSetup.groupRemovalDays" -}}
+{{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled .Values.keycloakSetup.groupCleanup.enabled -}}
+30
+{{- end -}}
+{{- end -}}
+
 {{- define "otterscale.keycloak.consoleURL" -}}
 {{- printf "%s%s/admin/" (include "otterscale.externalURL" .) (include "otterscale.keycloak.relativePath" .) -}}
 {{- end -}}

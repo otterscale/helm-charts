@@ -89,7 +89,7 @@ The Job puts a changed policy or permission of these names back, and leaves any 
 
 ### Groups gone from the directory
 
-Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). Otherwise one sync that cannot read the groups takes away every grant they hold. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, with their grants, once they have been gone for 30 days in a row.
+Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). Otherwise one sync that cannot read the groups takes away every grant they hold. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, with their grants, once 30 days have passed since the first run that missed them, and no run has found them since. Days on which it could not read the server count too.
 
 **Group Name LDAP Attribute** of the group mapper must be an identifier that the server never gives to another group: `objectGUID` for AD, `entryUUID` for OpenLDAP. Keycloak knows a group by that value alone. With `cn`, Keycloak's default:
 
@@ -232,7 +232,7 @@ The first run on a realm from an earlier chart adds the client `otterscale-keycl
 - Harbor reads its groups from `harbor_roles`, the dashboard client's roles, instead of Keycloak group names. Its tokens no longer have the `groups` claim. Someone who logs in to Harbor after the Job removed that claim, and before the new Harbor runs, has no group permissions there until the next login.
 - Members of the Harbor admin group are Harbor admins also when they use Harbor through the dashboard. Before, they were Harbor admins only when they logged in to Harbor directly.
 - The dashboard client gets the default client scope `kc-admin-api`, if it lacks it, as on a realm from before Keycloak 26.8.2, or has it as an optional one. The dashboard can then list users again in workspace members, cluster role bindings and cluster import, which showed no users until then.
-- Where the realm has an AD or LDAP server, a CronJob deletes its groups that have been gone for 30 days. See [Groups gone from the directory](#groups-gone-from-the-directory).
+- Where the realm has an AD or LDAP server, a CronJob deletes its groups that have been missing for 30 days. See [Groups gone from the directory](#groups-gone-from-the-directory).
 - Holders of the dashboard client's `admin` role can manage that client, its roles and all groups in Keycloak, and nothing else there. The dashboard client's service account can view that client. See [Who may manage grants in Keycloak](#who-may-manage-grants-in-keycloak).
 
 Users get the new claims at their next token, within the access token lifespan (5 minutes by default). Harbor reads its OIDC settings only at startup; the upgrade restarts harbor-core.

@@ -8,7 +8,6 @@ KCADM_TIMEOUT_SECONDS=300
 . "${BASH_SOURCE[0]%/*}/common.sh"
 
 MISSING=missing-since
-MISSING_DAYS=30
 CHECK=otterscale-group-check
 MAPPER_FILE=/tmp/keycloak-group-mapper.json
 # Keycloak returns 10 subgroups to a request that sets no max.
@@ -165,7 +164,7 @@ judge() {
 		change "mark $label: missing since $TODAY" update "groups/$id" -s "attributes.$MISSING=[\"$TODAY\"]"
 		return
 	fi
-	(($(date -ud "$TODAY" +%s) - start >= MISSING_DAYS * 86400)) || return 0
+	(($(date -ud "$TODAY" +%s) - start >= GROUP_REMOVAL_DAYS * 86400)) || return 0
 	if ((subgroups > 0)); then
 		log "leave $label: missing since $since, but its $subgroups subgroups would go with it"
 		return

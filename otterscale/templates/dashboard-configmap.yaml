@@ -14,6 +14,7 @@ data:
   KEYCLOAK_REALM_URL: {{ include "otterscale.keycloak.realmURL" . | quote }}
   KEYCLOAK_CLIENT_ID: {{ .Values.keycloakRealm.clients.dashboard.id | quote }}
   HARBOR_ADMIN_GRANT: {{ .Values.harborOIDC.adminGroup | quote }}
+  GROUP_REMOVAL_DAYS: {{ include "otterscale.keycloakSetup.groupRemovalDays" . | quote }}
   {{- end }}
   {{- if .Values.harbor.enabled }}
   PUBLIC_HARBOR_URL: {{ include "otterscale.harbor.externalURL" . | quote }}
