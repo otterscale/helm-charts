@@ -118,7 +118,7 @@ kubectl -n <namespace> create job group-cleanup-now --from=cronjob/<release>-key
 kubectl -n <namespace> logs -f job/group-cleanup-now
 ```
 
-The Job stays for 3 days. To run it again before that, delete it first: `kubectl -n <namespace> delete job group-cleanup-now`.
+The Job stays for up to 3 days: the CronJob counts it among the runs it keeps, the last failed one and the last three that succeeded. To run it again before that, delete it first: `kubectl -n <namespace> delete job group-cleanup-now`.
 
 `keycloakSetup.groupCleanup.enabled: false` turns it off, and `keycloakSetup.groupCleanup.schedule` sets the time. Turning off the setup Job turns it off too.
 
@@ -154,7 +154,7 @@ The log that prints these steps says what these stand for:
 - `<keycloak>`: Keycloak's name in the release, `<release>-keycloak`, or `<release>` when that has `keycloak` in it already.
 - `<console>`: Keycloak's admin console, `externalURL` followed by `keycloak.http.relativePath` (`/auth` by default) and `/admin/`.
 
-**A. In the Keycloak admin console**, at `<console>master/console/` as an admin of the master realm, then in the realm `otterscale`; or at `<console>otterscale/console/` as an admin of that realm:
+**A. In the Keycloak admin console**, at `<console>master/console/` as an admin of the master realm, then in the realm `otterscale`; or at `<console>otterscale/console/` as an admin of that realm with the role `realm-admin`:
 
 1. **Clients** > **Create client**: **Client ID** `otterscale-keycloak-setup`, **Next**. Turn **Client authentication** and **Service account roles** on, and every other flow off. **Next**, **Save**. If the client exists already, open it and check these instead.
 2. In the client, **Client scopes** > **Add client scope**: check `kc-admin-api`, **Add** > **Default**.
@@ -236,7 +236,7 @@ The first run on a realm from an earlier chart adds the client `otterscale-keycl
 - Harbor reads its groups from `harbor_roles`, the dashboard client's roles, instead of Keycloak group names. Its tokens no longer have the `groups` claim. Someone who logs in to Harbor after the Job removed that claim, and before the new Harbor runs, has no group permissions there until the next login.
 - Members of the Harbor admin group are Harbor admins also when they use Harbor through the dashboard. Before, they were Harbor admins only when they logged in to Harbor directly.
 - The dashboard client gets the default client scope `kc-admin-api`, if it lacks it, as on a realm from before Keycloak 26.8.2, or has it as an optional one. Without it, Keycloak 26.8.2 lets the dashboard list no users in workspace members, cluster role bindings and cluster import.
-- Where the realm has an AD or LDAP server, a CronJob deletes its groups that have been missing for 30 days. See [Groups gone from the directory](#groups-gone-from-the-directory).
+- Where the realm has an AD or LDAP server whose group mapper names groups by `objectGUID` or `entryUUID`, a CronJob deletes its groups that have been missing for 30 days. It deletes none because of any other mapper, such as one with `cn`, Keycloak's default. See [Groups gone from the directory](#groups-gone-from-the-directory).
 - Holders of the dashboard client's `admin` role can manage that client, its roles and all groups in Keycloak, and nothing else there. The dashboard client's service account can view that client. See [Who may manage grants in Keycloak](#who-may-manage-grants-in-keycloak).
 - With the admin permissions on, Keycloak lets only an admin with the role `realm-admin`, or an admin of the master realm, assign roles of `realm-management`. An admin of the realm with only `manage-users`, who could assign some of them before, gets a 403.
 

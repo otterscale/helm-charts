@@ -156,8 +156,9 @@ keycloakSetup:
   resources: {}
   # A CronJob, with the same client, that deletes the Keycloak groups of an AD
   # or LDAP server that have been missing from it for 30 days. It does nothing
-  # without such a server. The dashboard gets the days as GROUP_REMOVAL_DAYS,
-  # empty when this is off. See "Groups gone from the directory" in README.md.
+  # without a group mapper that names groups by objectGUID or entryUUID. The
+  # dashboard gets the days as GROUP_REMOVAL_DAYS, empty when this is off. See
+  # "Groups gone from the directory" in README.md.
   groupCleanup:
     enabled: true
     # Once a day: it counts days, not runs. In the time zone of the cluster's
