@@ -4,6 +4,7 @@ import hashlib
 import os
 import sys
 import time
+import uuid
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -96,11 +97,23 @@ def guid(label):
     return base64.b64encode(hashlib.md5(label.encode()).digest()).decode()
 
 
+def uuid_of(label):
+    return str(uuid.UUID(bytes=hashlib.md5(label.encode()).digest()))
+
+
+def entry(label):
+    """A group as the directory has it."""
+    return {"cn": label, "samaccountname": label, "objectguid": guid(label),
+            "entryuuid": uuid_of(label), "ipauniqueid": uuid_of(label)}
+
+
 def server(*has, named_by="objectGUID", attributes=AD, added=None, failed=0, answers=True):
     result = {"added": len(has) if added is None else added, "failed": failed}
-    config = {"group.name.ldap.attribute": [named_by], "mapped.group.attributes": [attributes]}
+    config = {"groups.dn": ["OU=Groups"], "groups.path": ["/"], "mode": ["IMPORT"],
+              "group.name.ldap.attribute": [named_by], "mapped.group.attributes": [attributes],
+              "preserve.group.inheritance": ["true"], "drop.non.existing.groups.during.sync": ["true"]}
     return {"config": {k: v for k, v in config.items() if v != [""]},
-            "groups": [guid(label) for label in has], "sync": result if answers else None}
+            "groups": [entry(label) for label in has], "sync": result if answers else None}
 
 
 def group(label, since=None, subgroups=0, name=None, **attributes):
@@ -137,12 +150,11 @@ def run_cleanup(state, status=0, **env):
         if "components" in change:
             mapper = change.startswith("create")
         assert not (mapper and change.startswith("delete groups")), f"the group went before the mapper: {ours}"
-    return [c for c in changes if c not in ours], log, ours
+    return [c for c in changes if c not in ours], log
 
 
 def cleanup(servers, *groups, **env):
-    changes, log, _ = run_cleanup(realm(servers, groups), **env)
-    return changes, log
+    return run_cleanup(realm(servers, groups), **env)
 
 
 def check_marks_then_deletes_a_group_that_is_gone():
@@ -158,6 +170,9 @@ def check_marks_then_deletes_a_group_that_is_gone():
     ]:
         changes, log = cleanup(here, *groups)
         assert changes == want, (groups, changes, log)
+    for ago, want in ((4, []), (5, ["delete groups/id-gone"])):
+        changes, log = cleanup(here, group("gone", day(ago)), GROUP_REMOVAL_DAYS="5")
+        assert changes == want, (ago, changes, log)
 
 
 def check_leaves_keycloaks_own_groups_alone():
@@ -176,9 +191,9 @@ def check_leaves_a_mapper_alone_whose_group_names_can_come_back():
         assert changes == [] and f"names groups by {named_by or 'cn'}," in log, (named_by, changes, log)
         changes, log = cleanup({"ad": by_name, "other": server("here")}, group("gone", day(90)), *named)
         assert changes == ["delete groups/id-gone"], (named_by, changes, log)
-    uuid = "be840b40-96f3-1041-97e7-b7e6eaaacb91"
+    gone = group("gone", day(30), name=uuid_of("gone"))
     for named_by in ("entryUUID", "OBJECTGUID"):
-        changes, log = cleanup({"ldap": server("here", named_by=named_by)}, group("gone", day(30), name=uuid), *named)
+        changes, log = cleanup({"ldap": server("here", named_by=named_by)}, gone, *named)
         assert changes == ["delete groups/id-gone"], (named_by, changes, log)
 
 
@@ -224,12 +239,14 @@ def check_reads_every_group_of_a_large_server():
 
 
 def check_syncs_into_a_group_of_its_own_only():
-    _, log, ours = run_cleanup(realm({"ad": server("here")}, [group("here")]))
-    made = [c for c in ours if c.startswith("create components")]
-    assert len(made) == 1, (ours, log)
-    for setting in (f'"groups.path"=["/{CHECK}"]', '"mode"=["READ_ONLY"]', '"preserve.group.inheritance"=["false"]',
-                    '"drop.non.existing.groups.during.sync"=["false"]'):
-        assert f"-s config.{setting}" in made[0], (setting, made)
+    state = realm({"ad": server("here")}, [group("here")])
+    _, log, changes, state = run_script(DOCS, cleanup_pod(DOCS), "keycloak-group-cleanup", state,
+                                        REFUSE="delete components/")
+    theirs, ours = [c for c in state["components"] if c["providerId"] == "group-ldap-mapper"]
+    config = {**theirs["config"], "groups.path": [f"/{CHECK}"], "mode": ["READ_ONLY"],
+              "preserve.group.inheritance": ["false"], "drop.non.existing.groups.during.sync": ["false"]}
+    assert ours == {**theirs, "id": f"id-{CHECK}", "name": CHECK, "config": config}, (ours, log)
+    assert all(CHECK in c for c in changes), changes
 
 
 def check_removes_its_mapper_and_group_however_it_ends():
@@ -242,8 +259,14 @@ def check_removes_its_mapper_and_group_however_it_ends():
     left = realm({"ad": server("here")}, gone)
     left["components"].append({**left["components"][-1], "id": f"id-{CHECK}", "name": CHECK})
     left["groups"].append({**group(CHECK), "name": CHECK, "path": f"/{CHECK}"})
-    changes, log, _ = run_cleanup(left)
+    changes, log = run_cleanup(left)
     assert changes == ["delete groups/id-gone"], (changes, log)
+
+
+def check_fails_while_its_mapper_is_still_there():
+    status, log, _, _ = run_script(DOCS, cleanup_pod(DOCS), "keycloak-group-cleanup",
+                                   realm({"ad": server("here", answers=False)}, []), REFUSE="delete components/")
+    assert status == 1 and f"{CHECK} may still be in Keycloak" in log and "403" in log, (status, log)
 
 
 def check_ends_by_itself_when_a_sync_hangs():
@@ -276,5 +299,5 @@ if __name__ == "__main__":
          check_changes_nothing_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
          check_logs_the_groups_it_does_not_watch, check_a_group_of_any_server_is_not_gone,
          check_reads_every_group_of_a_large_server, check_syncs_into_a_group_of_its_own_only,
-         check_removes_its_mapper_and_group_however_it_ends, check_ends_by_itself_when_a_sync_hangs,
-         check_failures_are_in_the_log])
+         check_removes_its_mapper_and_group_however_it_ends, check_fails_while_its_mapper_is_still_there,
+         check_ends_by_itself_when_a_sync_hangs, check_failures_are_in_the_log])

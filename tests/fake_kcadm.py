@@ -4,9 +4,10 @@ otterscale chart.
 It keeps the realm in realm.json next to it, a map of each Admin API path to what
 Keycloak has there, and appends each change to the file changes. Its output has
 the form that kcadm.sh's OutputUtil and FilterUtil give it. An id is the name with
-"id-" in front. It answers 403 to a request that starts with $REFUSE, leaves one
-that starts with $HANG waiting, and sends SIGTERM to the script on one that
-starts with $STOP.
+"id-" in front. A sync names a group by the attribute that the mapper gives, or by
+cn, Keycloak's default. It answers 403 to a request that starts with $REFUSE,
+leaves one that starts with $HANG waiting, and sends SIGTERM to the script on one
+that starts with $STOP.
 """
 import json
 import os
@@ -190,7 +191,8 @@ def sync(state, path):
         sys.exit("UnknownError")
     parents = [g["id"] for g in state["groups"] if [g["path"]] == config.get("groups.path")]
     path = f"groups/{parents[0]}/children" if parents else "groups"
-    for name in directory["groups"]:
+    named_by = config.get("group.name.ldap.attribute", ["cn"])[0].lower()
+    for name in [group[named_by] for group in directory["groups"]]:
         if name not in names(state, path):
             add_group(state, path, name)
     return directory["sync"]
