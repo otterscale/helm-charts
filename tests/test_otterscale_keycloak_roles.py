@@ -51,6 +51,9 @@ def check_roles_claim_takes_dashboard_roles_only():
         assert len(mappers) == 1, (extra, mappers)
         assert mappers[0]["protocolMapper"] == CLIENT_ROLE_MAPPER, mappers[0]
         assert mappers[0]["config"].get("usermodel.clientRoleMapping.clientId") == dashboard, (extra, mappers[0])
+        # The server reads the roles from the access token, as a list.
+        assert mappers[0]["config"].get("access.token.claim") == "true", mappers[0]
+        assert mappers[0]["config"].get("multivalued") == "true", mappers[0]
 
 
 def check_harbor_roles_claim():
