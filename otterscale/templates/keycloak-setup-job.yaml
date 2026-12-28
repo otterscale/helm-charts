@@ -27,6 +27,9 @@ data:
     {{- .Files.Get "files/keycloak-common.sh" | nindent 4 }}
   setup.sh: |
     {{- .Files.Get "files/keycloak-setup.sh" | nindent 4 }}
+  # What templates/keycloak-group-cleanup-cronjob.yaml runs, with common.sh.
+  group-cleanup.sh: |
+    {{- .Files.Get "files/keycloak-group-cleanup.sh" | nindent 4 }}
   # The client the Job logs in as, as the realm has it, for the Job to make
   # it when it is missing. Its secret stays in its Secret.
   setup-client.json: |

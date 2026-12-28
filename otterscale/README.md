@@ -62,7 +62,7 @@ Names on this page that start with `<release>-keycloak` are for a release whose 
 
 The Job logs in as a client of the realm made for it, `otterscale-keycloak-setup`, with the secret in the Secret `<release>-keycloak-setup-client-secret` (key `client-secret`). The chart generates that secret when it first makes the Secret, and keeps it after that. Helm does not delete the Secret: it stays through a rollback to a chart version without it, through turning `keycloakSetup.enabled` off, and after an uninstall, so that the secret keeps matching the client in Keycloak. Delete it by hand after an uninstall when the Keycloak is gone too. The client has a service account only, and needs:
 
-- these roles of `realm-management`: `manage-clients` to find the clients and add the role, `manage-users` to find or add the group, both to give the group the role, and `manage-realm` to add or change mappers and to set the admin permissions (Keycloak 26.8.2 takes it for that);
+- these roles of `realm-management`: `manage-clients` to find the clients and add the role, `manage-users` to find or add the group and to delete [groups gone from the directory](#groups-gone-from-the-directory), both to give the group the role, and `manage-realm` to add or change mappers and to set the admin permissions (Keycloak 26.8.2 takes it for that);
 - the default client scope `kc-admin-api`, without which Keycloak 26.8.2 refuses the client's every Admin API request.
 
 Keycloak offers two ways to narrow this, and the chart uses neither. Letting client admins change mappers without `manage-realm` takes a realm setting, the mapper types client admins may change, and that setting holds for every client admin of the realm. Fine-grained admin permissions cannot limit adding groups to the one group the Job adds, and a holder of `manage-realm` can widen its own permissions again.
@@ -87,6 +87,26 @@ A user who loses the `admin` role loses these at once, also with a token that ha
 
 The Job puts a changed policy or permission of these names back, and leaves any other alone. Keycloak lets a request through only when every permission for the same client and scope passes. A second `view` permission on the dashboard client with another policy therefore takes the view away from everyone that policy turns down.
 
+### Groups gone from the directory
+
+Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). Otherwise one sync that cannot read the groups takes away every grant they hold. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, with their grants, once they have been gone for 30 days in a row. It runs once a day, as the setup client:
+
+- The first run that misses a group sets the group's attribute `missing-since` to that day, such as `2026-12-28` (UTC). The dashboard reads it. When the group is back, the next run removes the attribute.
+- A run changes no group when it cannot tell which ones are gone: when the server did not sync, or synced no group. With several servers, all of them must sync, and a group is gone only when none has it. The log says why such a run changed nothing.
+- It takes a group for one of a server only when the group is at the top level and has every attribute in **Mapped Group Attributes** of a group mapper, such as `sAMAccountName,distinguishedName` for AD. It leaves all others alone, such as the Harbor admin group. Without attributes in that field it deletes nothing, and the log says so.
+- It does not delete a group that has subgroups, and logs that it left the group.
+
+It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left.
+
+To run it now, and read what it did:
+
+```sh
+kubectl -n <namespace> create job group-cleanup-now --from=cronjob/<release>-keycloak-group-cleanup
+kubectl -n <namespace> logs -f job/group-cleanup-now
+```
+
+`keycloakSetup.groupCleanup.enabled: false` turns it off, and `keycloakSetup.groupCleanup.schedule` sets the time. Turning off the setup Job turns it off too.
+
 ### When it fails
 
 Helm waits for the Job, and the install or upgrade fails when the Job fails. Helm, and tools that run it, report only that the Job failed; the reason is in the Job's log. Its last lines name the step that failed and why:
@@ -103,7 +123,6 @@ The usual reasons:
 - **Neither the client nor the admin can log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.
-
 - **The service account of the dashboard client lacks a role.** Once fine-grained admin permissions are on, Keycloak lets only an admin of the master realm give a role of `realm-management`. The Job gives the roles before it turns them on, so this happens only where they were on before the first run, or where someone took a role away since. Log in at the master realm's console, and give the roles by hand: **Clients** > the dashboard client > **Service account roles** > **Assign role** > **Client roles**.
 
 After fixing the cause, run the upgrade again.
@@ -201,6 +220,7 @@ The first run on a realm from an earlier chart adds the client `otterscale-keycl
 - Harbor reads its groups from `harbor_roles`, the dashboard client's roles, instead of Keycloak group names. Its tokens no longer have the `groups` claim. Someone who logs in to Harbor after the Job removed that claim, and before the new Harbor runs, has no group permissions there until the next login.
 - Members of the Harbor admin group are Harbor admins also when they use Harbor through the dashboard. Before, they were Harbor admins only when they logged in to Harbor directly.
 - The dashboard client gets the default client scope `kc-admin-api`, if it lacks it, as on a realm from before Keycloak 26.8.2, or has it as an optional one. The dashboard can then list users again in workspace members, cluster role bindings and cluster import, which showed no users until then.
+- Where the realm has an AD or LDAP server, a CronJob deletes its groups that have been gone for 30 days. See [Groups gone from the directory](#groups-gone-from-the-directory).
 - Holders of the dashboard client's `admin` role can manage that client, its roles and all groups in Keycloak, and nothing else there. The dashboard client's service account can view that client. See [Who may manage grants in Keycloak](#who-may-manage-grants-in-keycloak).
 
 Users get the new claims at their next token, within the access token lifespan (5 minutes by default). Harbor reads its OIDC settings only at startup; the upgrade restarts harbor-core.

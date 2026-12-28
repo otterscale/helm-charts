@@ -155,7 +155,17 @@ keycloakSetup:
   # Helm gives up first without the job's reason. Helm's default --timeout,
   # 5m, is shorter than the default here.
   waitSeconds: 600
+  # Also for the pods of groupCleanup.
   resources: {}
+  # A CronJob, with the same client, that deletes the Keycloak groups of an AD
+  # or LDAP server that have been gone from it for 30 days in a row. It does
+  # nothing without such a server. See "Groups gone from the directory" in
+  # README.md.
+  groupCleanup:
+    enabled: true
+    # Once a day: it counts days, not runs. In the time zone of the cluster's
+    # kube-controller-manager.
+    schedule: "17 3 * * *"
 
 keycloakPostgres:
   image:
