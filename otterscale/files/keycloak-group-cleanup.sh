@@ -21,6 +21,7 @@ SPARE_SECONDS=600
 IDENTIFIER='^"([0-9A-Za-z+/]{22}==|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})"$'
 
 TODAY=$(date -u +%F)
+README_SECTION='see "Groups gone from the directory" in the README.md of the otterscale chart'
 
 declare -a mappers=()
 declare -a brought=()
@@ -63,16 +64,15 @@ find_mappers() {
 			mapper=${BASH_REMATCH[1]} named_by=${BASH_REMATCH[3]:-cn}
 			mapped=${BASH_REMATCH[5]//[[:space:]]/} mapper_name=${BASH_REMATCH[6]}
 			if ! [[ ${named_by,,} =~ ^(objectguid|entryuuid)$ ]]; then
-				log "directory $name: group mapper $mapper_name names groups by $named_by, which the directory can give to another group later, so its groups are left alone; see \"Groups gone from the directory\" in the README.md of the otterscale chart"
-				continue
-			fi
-			# The comma keeps read from skipping an empty list.
-			mappers+=("$id $mapper ,$mapped $name")
-			if [[ -n $mapped ]]; then
+				log "directory $name: group mapper $mapper_name names groups by $named_by, but this job accepts only objectGUID and entryUUID as names that a directory never gives to another group, so it deletes no group because of this mapper; $README_SECTION"
+				mapped=''
+			elif [[ -n $mapped ]]; then
 				brought+=("${mapped//,/ }")
 			else
 				log "directory $name: group mapper $mapper_name brings no attributes along, so its groups look like Keycloak's own and are left alone"
 			fi
+			# The comma keeps read from skipping an empty list.
+			mappers+=("$id $mapper ,$mapped $name")
 		done <<<"$rows"
 	done <<<"$directories"
 }

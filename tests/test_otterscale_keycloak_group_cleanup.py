@@ -183,12 +183,13 @@ def check_leaves_keycloaks_own_groups_alone():
     assert changes == [] and "brings no attributes along" in log, (changes, log)
 
 
-def check_leaves_a_mapper_alone_whose_group_names_can_come_back():
+def check_deletes_no_group_because_of_a_mapper_with_another_attribute():
     named = [group(n, day(90), name=n) for n in ("team", "harbor-admins")]
-    for named_by in ("cn", "", "sAMAccountName"):
+    for named_by in ("cn", "", "sAMAccountName", "ipaUniqueID"):
         by_name = server("here", named_by=named_by)
         changes, log = cleanup({"ad": by_name}, group("gone", day(90)), *named)
-        assert changes == [] and f"names groups by {named_by or 'cn'}," in log, (named_by, changes, log)
+        assert changes == [] and f"names groups by {named_by or 'cn'}, but this job accepts only objectGUID" in log, (
+            named_by, changes, log)
         changes, log = cleanup({"ad": by_name, "other": server("here")}, group("gone", day(90)), *named)
         assert changes == ["delete groups/id-gone"], (named_by, changes, log)
     gone = group("gone", day(30), name=uuid_of("gone"))
@@ -203,6 +204,9 @@ def check_changes_nothing_when_a_server_cannot_be_read():
         for servers in ({"bad": bad}, {"good": server("here"), "bad": bad}):
             changes, log = cleanup(servers, *gone)
             assert changes == [] and "changed nothing" in log, (servers, changes, log)
+    servers = {"good": server("here"), "bad": server("here", named_by="cn", answers=False)}
+    changes, log = cleanup(servers, *gone)
+    assert changes == [] and "changed nothing" in log, (changes, log)
 
 
 def check_logs_why_a_server_did_not_sync():
@@ -229,6 +233,11 @@ def check_a_group_of_any_server_is_not_gone():
     b, c = (group(n, day(30), cn=[n], entryDN=[n]) for n in "bc")
     changes, log = cleanup(servers, group("a"), b, c)
     assert changes == ["update groups/id-b -d attributes.missing-since", "delete groups/id-c"], (changes, log)
+    servers = {"ldap": server("a", named_by="entryUUID"), "ipa": server("b", "new", named_by="ipaUniqueID")}
+    a, b, c = (group(n, day(30), name=uuid_of(n)) for n in "abc")
+    changes, log = cleanup(servers, a, b, c, group("new", name=uuid_of("new")))
+    assert changes == [*(f"update groups/id-{n} -d attributes.missing-since" for n in "ab"),
+                       "delete groups/id-c"], (changes, log)
 
 
 def check_reads_every_group_of_a_large_server():
@@ -295,7 +304,7 @@ if __name__ == "__main__":
          check_uses_the_setup_jobs_image_and_client_but_not_the_admin, check_can_write_to_tmp_only,
          check_name_fits_a_cronjob,
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
-         check_leaves_a_mapper_alone_whose_group_names_can_come_back,
+         check_deletes_no_group_because_of_a_mapper_with_another_attribute,
          check_changes_nothing_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
          check_logs_the_groups_it_does_not_watch, check_a_group_of_any_server_is_not_gone,
          check_reads_every_group_of_a_large_server, check_syncs_into_a_group_of_its_own_only,
