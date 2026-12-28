@@ -103,10 +103,11 @@ The CronJob runs once a day, as the setup client:
 
 - The first run that misses a group sets the group's attribute `missing-since` to that day, such as `2026-12-28` (UTC). The dashboard reads it. When the group is back, the next run removes the attribute.
 - A run changes no group when it cannot tell which ones are gone: when the server did not sync, or synced no group. With several servers, all of them must sync, and a group is gone only when none has it. The log says why such a run changed nothing.
-- It takes a group for one of a server only when the group is at the top level and has every attribute in **Mapped Group Attributes** of a group mapper, such as `sAMAccountName,distinguishedName` for AD. It leaves all others alone, such as the Harbor admin group. Without attributes in that field it deletes nothing, and the log says so.
+- It takes a group for one of a server only when the group is at the top level and has every attribute in **Mapped Group Attributes** of a group mapper, such as `sAMAccountName,distinguishedName` for AD. It leaves all others alone, such as the Harbor admin group. It leaves the groups of a mapper without attributes in that field alone too, and the log says so.
+- Its log counts the groups of the server that it does not watch, and says why: they are not at the top level, or lack one of those attributes.
 - It does not delete a group that has subgroups, and logs that it left the group.
 
-It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left. When Keycloak does not answer it, the run fails within an hour, and its log has the step.
+It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left. When Keycloak does not answer it, the run fails within an hour, and its log has the step. When Keycloak refuses the client, the setup Job of the next upgrade repairs it.
 
 To run it now, and read what it did:
 

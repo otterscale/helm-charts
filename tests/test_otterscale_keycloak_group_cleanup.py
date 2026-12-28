@@ -179,6 +179,25 @@ def check_changes_nothing_when_a_server_cannot_be_read():
             assert changes == [] and "changed nothing" in log, (servers, changes, log)
 
 
+def check_logs_why_a_server_did_not_sync():
+    log = cleanup({"ad": server("here", failed=3)})[1]
+    assert "3 groups failed to sync" in log and "kubectl -n " in log, log
+
+
+def check_logs_the_groups_it_does_not_watch():
+    ad = server("a", "b", "deep", attributes=f"{AD},description")
+    whole = dict(sAMAccountName=["a"], distinguishedName=["CN=a"], description=["a"])
+    old = group("old", day(90), name="old", **whole)
+    changes, log = cleanup({"ad": ad}, group("a", **whole), group("b"), group("gone", day(90)), old)
+    assert changes == [], (changes, log)
+    assert "1 groups of the directories are not at the top level" in log, log
+    assert "1 groups of the directories have no description," in log, log
+    assert "1 groups have the attributes of a directory's groups, but no objectGUID" in log, log
+    assert "done: the directories have 3 groups, compared with 2 groups in Keycloak" in log, log
+    log = cleanup({"ad": server("a")}, group("a"), group("gone"))[1]
+    assert len(log.splitlines()) == 2 and "have 1 groups, compared with 2 groups in Keycloak" in log, log
+
+
 def check_a_group_of_any_server_is_not_gone():
     servers = {"ad": server("a"), "ldap": server("b", attributes="cn,entryDN")}
     b, c = (group(n, day(30), cn=[n], entryDN=[n]) for n in "bc")
@@ -225,7 +244,7 @@ def check_ends_by_itself_when_a_sync_hangs():
 
 
 def check_failures_are_in_the_log():
-    for refuse, step in (("config credentials", "log in as client otterscale-keycloak-setup"),
+    for refuse, step in (("config credentials", 'log in as client otterscale-keycloak-setup" failed'),
                          ("get components/mapper-ad", "read the group mapper")):
         changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), status=1, REFUSE=refuse)
         assert changes == [] and f'FAILED: step "{step}' in log and "403" in log, (refuse, changes, log)
@@ -242,7 +261,8 @@ if __name__ == "__main__":
          check_name_fits_a_cronjob,
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
          check_leaves_a_mapper_alone_whose_group_names_can_come_back,
-         check_changes_nothing_when_a_server_cannot_be_read, check_a_group_of_any_server_is_not_gone,
+         check_changes_nothing_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
+         check_logs_the_groups_it_does_not_watch, check_a_group_of_any_server_is_not_gone,
          check_reads_every_group_of_a_large_server, check_syncs_into_a_group_of_its_own_only,
          check_removes_its_mapper_and_group_however_it_ends, check_ends_by_itself_when_a_sync_hangs,
          check_failures_are_in_the_log])

@@ -26,6 +26,10 @@ TODAY=$(date -u +%F)
 declare -a mappers=()
 declare -a brought=()
 declare -A seen=()
+declare -A lacks=()
+found=0
+compared=0
+unidentified=0
 checking=''
 failed=0
 
@@ -48,7 +52,7 @@ remove_check() {
 }
 
 find_mappers() {
-	local directories id name rows row mapper mapper_name named_by attributes
+	local directories id name rows row mapper mapper_name named_by mapped
 	directories=$(must "find the directories" realm_kcadm get components \
 		-q type=org.keycloak.storage.UserStorageProvider --fields id,name --format csv --noquotes) || exit 1
 	while IFS=, read -r id name; do
@@ -58,14 +62,15 @@ find_mappers() {
 		while IFS= read -r row; do
 			[[ $row =~ ^\"([^\"]+)\",\"group-ldap-mapper\",(\"([^\"]*)\")?,(\"([^\"]*)\")?,(.*)$ ]] || continue
 			mapper=${BASH_REMATCH[1]} named_by=${BASH_REMATCH[3]:-cn}
-			attributes=${BASH_REMATCH[5]//,/ } mapper_name=${BASH_REMATCH[6]}
+			mapped=${BASH_REMATCH[5]//[[:space:]]/} mapper_name=${BASH_REMATCH[6]}
 			if ! [[ ${named_by,,} =~ ^(objectguid|entryuuid)$ ]]; then
 				log "directory $name: group mapper $mapper_name names groups by $named_by, which the directory can give to another group later, so its groups are left alone; see \"Groups gone from the directory\" in the README.md of the otterscale chart"
 				continue
 			fi
-			mappers+=("$id $mapper $name")
-			if [[ -n ${attributes// /} ]]; then
-				brought+=("$attributes")
+			# The comma keeps read from skipping an empty list.
+			mappers+=("$id $mapper ,$mapped $name")
+			if [[ -n $mapped ]]; then
+				brought+=("${mapped//,/ }")
 			else
 				log "directory $name: group mapper $mapper_name brings no attributes along, so its groups look like Keycloak's own and are left alone"
 			fi
@@ -74,7 +79,7 @@ find_mappers() {
 }
 
 see_groups() {
-	local directory=$1 mapper=$2 name=$3 group check result status added names line count=0
+	local directory=$1 mapper=$2 mapped=$3 name=$4 group check result status added names line count=0
 	checking=1
 	group=$(must "add group /$CHECK" realm_kcadm create groups -s "name=$CHECK" -i) || exit 1
 	must "read the group mapper of directory $name" realm_kcadm get "components/$mapper" \
@@ -87,16 +92,20 @@ see_groups() {
 		"user-storage/$directory/mappers/$check/sync?direction=fedToKeycloak" -o --fields added,failed 2>&1)
 	status=$?
 	((status != 124)) || fail "sync the groups of directory $name" "$result"
-	if ! [[ ${result//[[:space:]]/} =~ ^\{\"added\":([0-9]+),\"failed\":0\}$ ]]; then
+	if ! [[ ${result//[[:space:]]/} =~ ^\{\"added\":([0-9]+),\"failed\":([0-9]+)\}$ ]]; then
 		log "directory $name did not sync: $result"
 		return 1
 	fi
 	added=${BASH_REMATCH[1]}
+	if ((BASH_REMATCH[2] > 0)); then
+		log "directory $name: ${BASH_REMATCH[2]} groups failed to sync; Keycloak's log names them: $KEYCLOAK_LOG_COMMAND | grep 'Failed to sync group'"
+		return 1
+	fi
 	names=$(must "read the groups of /$CHECK" realm_kcadm get "groups/$group/children" -q "max=$MAX" \
 		--fields name) || exit 1
 	while IFS= read -r line; do
 		[[ $line == '  "name" : '* ]] || continue
-		seen[${line#*: }]=1
+		seen[${line#*: }]=$mapped
 		((count += 1))
 	done <<<"$names"
 	remove_check
@@ -132,15 +141,25 @@ origin() {
 }
 
 judge() {
-	local id=$1 name=$2 subgroups=$3 label since start
-	label=$(origin) || return 0
+	local id=$1 name=$2 subgroups=$3 mapped=${seen[$2]-} label since start attribute
+	[[ -z $mapped ]] || ((found += 1))
+	label=$(origin) || {
+		for attribute in ${mapped//,/ }; do
+			[[ -n ${has[$attribute]-} ]] || lacks[$attribute]=$((${lacks[$attribute]-0} + 1))
+		done
+		return 0
+	}
 	label="group $name,$label"
 	since=${has[$MISSING]-}
-	if [[ -n ${seen[$name]-} ]]; then
+	((compared += 1))
+	if [[ -n $mapped ]]; then
 		[[ -z $since ]] || change "unmark $label: it is back" update "groups/$id" -d "attributes.$MISSING"
 		return
 	fi
-	[[ $name =~ $IDENTIFIER ]] || return 0
+	if ! [[ $name =~ $IDENTIFIER ]]; then
+		((unidentified += 1))
+		return
+	fi
 	if ! [[ $since =~ ^\[\ \"([0-9]{4}-[0-9]{2}-[0-9]{2})\"\ \]$ ]] ||
 		! start=$(date -ud "${BASH_REMATCH[1]}" +%s 2>/dev/null); then
 		change "mark $label: missing since $TODAY" update "groups/$id" -s "attributes.$MISSING=[\"$TODAY\"]"
@@ -182,6 +201,19 @@ judge_groups() {
 	done <<<"$groups"
 }
 
+report_unwatched() {
+	local attribute
+	if ((${#seen[@]} > found)); then
+		log "$((${#seen[@]} - found)) groups of the directories are not at the top level in Keycloak, the only one this job reads: they did not sync yet, or the Groups Path of their mapper is not /"
+	fi
+	for attribute in "${!lacks[@]}"; do
+		log "${lacks[$attribute]} groups of the directories have no $attribute, so they look like Keycloak's own: take it out of Mapped Group Attributes unless every group has it"
+	done
+	if ((unidentified > 0)); then
+		log "$unidentified groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name, so this job leaves them alone"
+	fi
+}
+
 finish() {
 	local status=$?
 	# Not where the command that ended the run sent its output.
@@ -195,11 +227,11 @@ finish() {
 }
 
 main() {
-	local entry directory mapper name
+	local entry directory mapper mapped name
 	exec 3>&1
 	trap finish EXIT
 	trap 'fail "clean up the groups" "stopped by a signal"' TERM
-	must "log in as client $KEYCLOAK_SETUP_CLIENT, which the setup job of the next upgrade repairs" log_in >/dev/null
+	must "log in as client $KEYCLOAK_SETUP_CLIENT" log_in >/dev/null
 	remove_check
 	find_mappers
 	if ((${#brought[@]} == 0)); then
@@ -207,15 +239,16 @@ main() {
 		return
 	fi
 	for entry in "${mappers[@]}"; do
-		read -r directory mapper name <<<"$entry"
-		if ! see_groups "$directory" "$mapper" "$name"; then
+		read -r directory mapper mapped name <<<"$entry"
+		if ! see_groups "$directory" "$mapper" "$mapped" "$name"; then
 			log "done: changed nothing, since it cannot tell today which groups are gone"
 			return
 		fi
 	done
 	judge_groups
+	report_unwatched
 	((failed == 0)) || fail "change the groups" "$failed changes failed, see above"
-	log "done: the directories have ${#seen[@]} groups"
+	log "done: the directories have ${#seen[@]} groups, compared with $compared groups in Keycloak"
 }
 
 main
