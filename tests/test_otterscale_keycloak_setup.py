@@ -448,7 +448,8 @@ def keycloak_setup_sorted(state):
 
 def check_script_sets_up_a_new_realm_once():
     status, log, changes, realm = NEW
-    # What the script logged on a new realm of a real Keycloak 26.8.2.
+    # A real Keycloak 26.8.2 gives the same log. Check there again after a
+    # change to this list.
     assert status == 0 and log[1:] == [
         "logged in as client otterscale-keycloak-setup",
         "client otterscale-dashboard: mapper roles-mapper is already set",
@@ -473,6 +474,16 @@ def check_script_sets_up_a_new_realm_once():
     status, log, changes, again = keycloak_setup_run(realm)
     assert status == 0 and changes == [] and again == realm, (log, changes)
     assert log[-1] == "done: realm otterscale has every setting", log
+
+
+def check_script_waits_for_keycloak_and_tries_again():
+    status, log, _, realm = keycloak_setup_run(realm_state(DOCS, RELEASE), 503, 503, 200, KEYCLOAK_WAIT_SECONDS="60")
+    assert status == 0 and realm == REALM and not [line for line in log if line.startswith("attempt ")], log
+    request = f"get clients/id-{DASHBOARD}/roles"
+    status, log, _, realm = keycloak_setup_run(
+        realm_state(DOCS, RELEASE), REFUSE_ONCE=request, KEYCLOAK_WAIT_SECONDS="60")
+    assert status == 0 and realm == REALM, log
+    assert len([line for line in log if line.startswith("attempt 1 of 3: ") and "403" in line]) == 1, log
 
 
 def check_script_brings_an_older_realm_to_the_same_settings():
@@ -506,6 +517,25 @@ def check_script_brings_an_older_realm_to_the_same_settings():
     assert keycloak_setup_sorted(realm) == keycloak_setup_sorted(REALM), realm
 
 
+def check_script_makes_the_admin_group_when_the_realm_has_none():
+    realm = json.loads(json.dumps(REALM))
+    realm["groups"] = [g for g in realm["groups"] if g["name"] != "harbor_admin"]
+    del realm[f"groups/id-harbor_admin/role-mappings/clients/id-{DASHBOARD}"]
+    status, log, changes, realm = keycloak_setup_run(realm)
+    assert status == 0 and changes == [
+        "create groups -s name=harbor_admin",
+        f"add-roles --gid id-harbor_admin --cclientid {DASHBOARD} --rolename harbor_admin",
+    ], (log, changes)
+    assert keycloak_setup_sorted(realm) == keycloak_setup_sorted(REALM), realm
+
+
+def check_script_leaves_a_policy_with_a_longer_name():
+    realm = json.loads(json.dumps(REALM))
+    realm[f"{AUTHZ}/policy"].append({"id": "id-own", "name": "otterscale-platform-admin-emea", "type": "role"})
+    status, log, changes, _ = keycloak_setup_run(realm)
+    assert status == 0 and changes == [], (log, changes)
+
+
 def check_script_puts_changed_admin_permissions_back():
     realm = json.loads(json.dumps(REALM))
     policies = {p["name"]: p for p in realm[f"{AUTHZ}/policy"]}
@@ -524,6 +554,7 @@ def check_script_puts_changed_admin_permissions_back():
 def check_script_repairs_its_client_as_the_admin():
     roles = (f"users/id-service-account-{KEYCLOAK_SETUP_CLIENT}/role-mappings/clients/"
              f"id-{KEYCLOAK_SETUP_REALM_MANAGEMENT}")
+    secret = find(DOCS, "Secret", KEYCLOAK_SETUP_CLIENT_SECRET)["stringData"][KEYCLOAK_SETUP_SECRET_KEY]
 
     def other_secret(realm):
         [c for c in realm["clients"] if c["clientId"] == KEYCLOAK_SETUP_CLIENT][0]["secret"] = "other"
@@ -534,12 +565,16 @@ def check_script_repairs_its_client_as_the_admin():
     def lost_scope(realm):
         realm[f"clients/id-{KEYCLOAK_SETUP_CLIENT}/default-client-scopes"] = []
 
-    for broken in (other_secret, lost_role, lost_scope):
+    for broken, why in ((other_secret, "it cannot log in: Invalid client"),
+                        (lost_role, "(it lacks manage-users of realm-management)"),
+                        (lost_scope, "the Admin API refuses it (HTTP 401")):
         realm = json.loads(json.dumps(REALM))
         broken(realm)
         status, log, changes, realm = keycloak_setup_run(realm, KEYCLOAK_SETUP_PLAN="/dev/null")
         assert status == 0 and "logging in as admin of the master realm" in log[1], (broken.__name__, log)
+        assert why in log[1], (broken.__name__, log)
         assert all(KEYCLOAK_SETUP_CLIENT in c for c in changes), (broken.__name__, changes)
+        assert secret not in "".join(changes + log), (broken.__name__, changes, log)
         assert keycloak_setup_sorted(realm) == keycloak_setup_sorted(REALM), (broken.__name__, changes)
 
 
@@ -585,6 +620,12 @@ def check_script_leaves_a_mapper_of_another_type():
     assert status == 0 and changes == [], (log, changes)
     assert "left mapper groups-mapper alone" in log[-2] and "oidc-hardcoded-claim-mapper" in log[-2], log
 
+    realm = json.loads(json.dumps(REALM))
+    mapper, = realm[f"clients/id-{HARBOR}/protocol-mappers/models"]
+    mapper["protocolMapper"] = "oidc-hardcoded-claim-mapper"
+    status, log, changes, _ = keycloak_setup_run(realm)
+    assert status == 1 and changes == [] and log[-1].endswith("rename or remove it"), (log, changes)
+
 
 def check_script_ends_by_itself_when_keycloak_hangs():
     for limit, why in [
@@ -622,7 +663,9 @@ if __name__ == "__main__":
          check_setup_client_secret_outlives_its_release, check_no_setup_client_without_the_job,
          check_job_gets_the_client_secret, check_job_makes_the_client_the_realm_has, check_job_prints_the_readme_steps,
          check_job_names_what_the_steps_placeholders_stand_for, check_readme_steps_make_the_client_the_chart_expects,
-         check_script_sets_up_a_new_realm_once, check_script_brings_an_older_realm_to_the_same_settings,
+         check_script_sets_up_a_new_realm_once, check_script_waits_for_keycloak_and_tries_again,
+         check_script_brings_an_older_realm_to_the_same_settings,
+         check_script_makes_the_admin_group_when_the_realm_has_none, check_script_leaves_a_policy_with_a_longer_name,
          check_script_puts_changed_admin_permissions_back, check_script_repairs_its_client_as_the_admin,
          check_script_fails_with_the_reason_last, check_script_says_what_keycloak_answered,
          check_script_leaves_a_mapper_of_another_type, check_script_ends_by_itself_when_keycloak_hangs,

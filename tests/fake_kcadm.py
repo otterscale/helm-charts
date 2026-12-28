@@ -5,9 +5,9 @@ It keeps the realm in realm.json next to it, a map of each Admin API path to wha
 Keycloak has there, and appends each change to the file changes. Its output has
 the form that kcadm.sh's OutputUtil and FilterUtil give it. An id is the name with
 "id-" in front. A sync names a group by the attribute that the mapper gives, or by
-cn, Keycloak's default. It answers 403 to a request that starts with $REFUSE,
-leaves one that starts with $HANG waiting, and sends SIGTERM to the script on one
-that starts with $STOP.
+cn, Keycloak's default. It answers 403 to a request that starts with $REFUSE, and
+to the first one that starts with $REFUSE_ONCE, leaves one that starts with $HANG
+waiting, and sends SIGTERM to the script on one that starts with $STOP.
 """
 import json
 import os
@@ -256,11 +256,15 @@ def add_roles(state, opts):
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     words, opts = options(sys.argv[1:])
-    told = [k for k in ("REFUSE", "HANG", "STOP") if k in os.environ and " ".join(words).startswith(os.environ[k])]
+    told = [k for k in ("REFUSE", "REFUSE_ONCE", "HANG", "STOP")
+            if k in os.environ and " ".join(words).startswith(os.environ[k])]
     if "HANG" in told:
         time.sleep(HANG_SECONDS)
     if "STOP" in told:
         os.kill(int(os.environ["SCRIPT_PID"]), signal.SIGTERM)
+    if "REFUSE_ONCE" in told and not os.path.exists(f"{here}/refused"):
+        open(f"{here}/refused", "w").close()
+        sys.exit("HTTP 403 Forbidden")
     if "REFUSE" in told:
         sys.exit("HTTP 403 Forbidden")
     with open(f"{here}/realm.json") as f:
