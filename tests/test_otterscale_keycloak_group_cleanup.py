@@ -85,19 +85,19 @@ def guid(label):
     return base64.b64encode(hashlib.md5(label.encode()).digest()).decode()
 
 
-def server(*has, attributes=AD, added=None, failed=0, answers=True):
+def server(*has, named_by="objectGUID", attributes=AD, added=None, failed=0, answers=True):
     result = {"added": len(has) if added is None else added, "failed": failed}
-    config = {"group.name.ldap.attribute": ["objectGUID"], "mapped.group.attributes": [attributes]}
+    config = {"group.name.ldap.attribute": [named_by], "mapped.group.attributes": [attributes]}
     return {"config": {k: v for k, v in config.items() if v != [""]},
             "groups": [guid(label) for label in has], "sync": result if answers else None}
 
 
-def group(label, since=None, subgroups=0, **attributes):
+def group(label, since=None, subgroups=0, name=None, **attributes):
     attributes = attributes or {"sAMAccountName": ["team, a"], "distinguishedName": ["CN=team"]}
     if since:
         attributes["missing-since"] = [since]
-    return {"id": f"id-{label}", "name": guid(label), "path": f"/{guid(label)}", "subGroupCount": subgroups,
-            "attributes": attributes}
+    name = name or guid(label)
+    return {"id": f"id-{label}", "name": name, "path": f"/{name}", "subGroupCount": subgroups, "attributes": attributes}
 
 
 def realm(servers, groups):
@@ -155,6 +155,20 @@ def check_leaves_keycloaks_own_groups_alone():
     assert changes == [], (changes, log)
     changes, log = cleanup({"ad": server("here", attributes="")}, group("gone", day(90)), *own)
     assert changes == [] and "brings no attributes along" in log, (changes, log)
+
+
+def check_leaves_a_mapper_alone_whose_group_names_can_come_back():
+    named = [group(n, day(90), name=n) for n in ("team", "harbor-admins")]
+    for named_by in ("cn", "", "sAMAccountName"):
+        by_name = server("here", named_by=named_by)
+        changes, log = cleanup({"ad": by_name}, group("gone", day(90)), *named)
+        assert changes == [] and f"names groups by {named_by or 'cn'}," in log, (named_by, changes, log)
+        changes, log = cleanup({"ad": by_name, "other": server("here")}, group("gone", day(90)), *named)
+        assert changes == ["delete groups/id-gone"], (named_by, changes, log)
+    uuid = "be840b40-96f3-1041-97e7-b7e6eaaacb91"
+    for named_by in ("entryUUID", "OBJECTGUID"):
+        changes, log = cleanup({"ldap": server("here", named_by=named_by)}, group("gone", day(30), name=uuid), *named)
+        assert changes == ["delete groups/id-gone"], (named_by, changes, log)
 
 
 def check_changes_nothing_when_a_server_cannot_be_read():
@@ -227,6 +241,7 @@ if __name__ == "__main__":
          check_uses_the_setup_jobs_image_and_client_but_not_the_admin, check_can_write_to_tmp_only,
          check_name_fits_a_cronjob,
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
+         check_leaves_a_mapper_alone_whose_group_names_can_come_back,
          check_changes_nothing_when_a_server_cannot_be_read, check_a_group_of_any_server_is_not_gone,
          check_reads_every_group_of_a_large_server, check_syncs_into_a_group_of_its_own_only,
          check_removes_its_mapper_and_group_however_it_ends, check_ends_by_itself_when_a_sync_hangs,

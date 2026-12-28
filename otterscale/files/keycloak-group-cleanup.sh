@@ -16,6 +16,11 @@ MAX=1000000
 # A sync that hangs leaves this long to remove the mapper and the group.
 SPARE_SECONDS=600
 
+# An objectGUID or an entryUUID as Keycloak writes it. A mapper that named groups
+# by cn before leaves its attributes on groups with other names, and Keycloak's
+# own group of the same name can be one of them.
+IDENTIFIER='^"([0-9A-Za-z+/]{22}==|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})"$'
+
 TODAY=$(date -u +%F)
 
 declare -a mappers=()
@@ -43,21 +48,26 @@ remove_check() {
 }
 
 find_mappers() {
-	local directories id name rows row attributes
+	local directories id name rows row mapper mapper_name named_by attributes
 	directories=$(must "find the directories" realm_kcadm get components \
 		-q type=org.keycloak.storage.UserStorageProvider --fields id,name --format csv --noquotes) || exit 1
 	while IFS=, read -r id name; do
 		[[ -n $id ]] || continue
 		rows=$(must "read the mappers of directory $name" realm_kcadm get components -q "parent=$id" \
-			--fields 'id,providerId,config(mapped.group.attributes),name' --format csv) || exit 1
+			--fields 'id,providerId,config(group.name.ldap.attribute,mapped.group.attributes),name' --format csv) || exit 1
 		while IFS= read -r row; do
-			[[ $row =~ ^\"([^\"]+)\",\"group-ldap-mapper\",(\"([^\"]*)\")?,(.*)$ ]] || continue
-			mappers+=("$id ${BASH_REMATCH[1]} $name")
-			attributes=${BASH_REMATCH[3]//,/ }
+			[[ $row =~ ^\"([^\"]+)\",\"group-ldap-mapper\",(\"([^\"]*)\")?,(\"([^\"]*)\")?,(.*)$ ]] || continue
+			mapper=${BASH_REMATCH[1]} named_by=${BASH_REMATCH[3]:-cn}
+			attributes=${BASH_REMATCH[5]//,/ } mapper_name=${BASH_REMATCH[6]}
+			if ! [[ ${named_by,,} =~ ^(objectguid|entryuuid)$ ]]; then
+				log "directory $name: group mapper $mapper_name names groups by $named_by, which the directory can give to another group later, so its groups are left alone; see \"Groups gone from the directory\" in the README.md of the otterscale chart"
+				continue
+			fi
+			mappers+=("$id $mapper $name")
 			if [[ -n ${attributes// /} ]]; then
 				brought+=("$attributes")
 			else
-				log "directory $name: group mapper ${BASH_REMATCH[4]} brings no attributes along, so its groups look like Keycloak's own and are left alone"
+				log "directory $name: group mapper $mapper_name brings no attributes along, so its groups look like Keycloak's own and are left alone"
 			fi
 		done <<<"$rows"
 	done <<<"$directories"
@@ -130,6 +140,7 @@ judge() {
 		[[ -z $since ]] || change "unmark $label: it is back" update "groups/$id" -d "attributes.$MISSING"
 		return
 	fi
+	[[ $name =~ $IDENTIFIER ]] || return 0
 	if ! [[ $since =~ ^\[\ \"([0-9]{4}-[0-9]{2}-[0-9]{2})\"\ \]$ ]] ||
 		! start=$(date -ud "${BASH_REMATCH[1]}" +%s 2>/dev/null); then
 		change "mark $label: missing since $TODAY" update "groups/$id" -s "attributes.$MISSING=[\"$TODAY\"]"
@@ -192,7 +203,7 @@ main() {
 	remove_check
 	find_mappers
 	if ((${#brought[@]} == 0)); then
-		log "done: no directory brings groups along that it can tell from Keycloak's own"
+		log "done: no directory has a group mapper whose groups it can tell apart"
 		return
 	fi
 	for entry in "${mappers[@]}"; do

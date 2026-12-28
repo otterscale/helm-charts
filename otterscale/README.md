@@ -89,7 +89,17 @@ The Job puts a changed policy or permission of these names back, and leaves any 
 
 ### Groups gone from the directory
 
-Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). Otherwise one sync that cannot read the groups takes away every grant they hold. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, with their grants, once they have been gone for 30 days in a row. It runs once a day, as the setup client:
+Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). Otherwise one sync that cannot read the groups takes away every grant they hold. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, with their grants, once they have been gone for 30 days in a row.
+
+**Group Name LDAP Attribute** of the group mapper must be an identifier that the server never gives to another group: `objectGUID` for AD, `entryUUID` for OpenLDAP. Keycloak knows a group by that value alone. With `cn`, Keycloak's default:
+
+- A group that is deleted and made again under the same name gets the grants of the old one.
+- Groups of the same name in two places become one, and the members of each get the grants of both.
+- A group named after the Harbor admin group (`harbor_admin` by default) becomes one with Keycloak's own, and its members become Harbor admins.
+
+The CronJob does nothing with the groups of a mapper that goes by another attribute, and logs which one. After a change from `cn`, Keycloak makes the groups again under their new names, without grants. Assign the grants again, and delete the old groups by hand, but not the Harbor admin group. The CronJob leaves the old groups alone too.
+
+The CronJob runs once a day, as the setup client:
 
 - The first run that misses a group sets the group's attribute `missing-since` to that day, such as `2026-12-28` (UTC). The dashboard reads it. When the group is back, the next run removes the attribute.
 - A run changes no group when it cannot tell which ones are gone: when the server did not sync, or synced no group. With several servers, all of them must sync, and a group is gone only when none has it. The log says why such a run changed nothing.
