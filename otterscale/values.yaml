@@ -184,7 +184,8 @@ harborOIDC:
   # still sets here is ignored.
 
   # adminGroup names both a Keycloak group and the dashboard client role
-  # assigned to it; holders of the role become Harbor admins. Not "admin": that
+  # assigned to it; holders of the role become Harbor admins. The dashboard gets
+  # it as HARBOR_ADMIN_GRANT, to keep that role out of what it manages. Not "admin": that
   # dashboard client role already makes its holders platform admins.
   adminGroup: "harbor_admin"
   # INTERNAL WIRING: must match harbor.core.extraEnvVars.

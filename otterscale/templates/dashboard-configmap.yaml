@@ -13,6 +13,9 @@ data:
   {{- if .Values.keycloak.enabled }}
   KEYCLOAK_REALM_URL: {{ include "otterscale.keycloak.realmURL" . | quote }}
   KEYCLOAK_CLIENT_ID: {{ .Values.keycloakRealm.clients.dashboard.id | quote }}
+  # The role of that client that makes its holders Harbor admins. Also without
+  # Harbor, so that nobody gives the name to something else before it is on.
+  HARBOR_ADMIN_GRANT: {{ .Values.harborOIDC.adminGroup | quote }}
   {{- end }}
   {{- if .Values.harbor.enabled }}
   PUBLIC_HARBOR_URL: {{ include "otterscale.harbor.externalURL" . | quote }}

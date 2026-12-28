@@ -114,6 +114,21 @@ def check_harbor_admin_client_role():
         assert keycloak_roles_harbor_config(d)["oidc_admin_group"] == group, extra
 
 
+def check_dashboard_knows_the_harbor_admin_grant():
+    # It must be the role that makes Harbor admins, whatever it is named: the
+    # dashboard refuses to create, assign or delete a grant of that name.
+    for extra, group in (([], "harbor_admin"), (["--set", "harborOIDC.adminGroup=registry-admins"], "registry-admins")):
+        d = render_otterscale(*extra)
+        config = find(d, "ConfigMap", f"{RELEASE}-dashboard-config")["data"]
+        assert config["HARBOR_ADMIN_GRANT"] == group, (extra, config)
+        assert keycloak_roles_harbor_config(d)["oidc_admin_group"] == group, extra
+    # Keycloak keeps the role when Harbor goes, and Harbor may come later.
+    config = find(render_otterscale("--set", "harbor.enabled=false"), "ConfigMap", f"{RELEASE}-dashboard-config")
+    assert config["data"]["HARBOR_ADMIN_GRANT"] == "harbor_admin", config["data"]
+    config = find(render_otterscale("--set", "keycloak.enabled=false"), "ConfigMap", f"{RELEASE}-dashboard-config")
+    assert "HARBOR_ADMIN_GRANT" not in config["data"], config["data"]
+
+
 def check_admin_group_is_not_admin():
     # The dashboard client's "admin" role already exists and makes its holders
     # platform admins; Harbor's admin role must be another one.
@@ -177,5 +192,6 @@ def check_without_harbor():
 
 if __name__ == "__main__":
     run([check_roles_claim_takes_dashboard_roles_only, check_harbor_roles_claim,
-         check_tokens_have_no_keycloak_groups, check_harbor_admin_client_role, check_admin_group_is_not_admin,
+         check_tokens_have_no_keycloak_groups, check_harbor_admin_client_role,
+         check_dashboard_knows_the_harbor_admin_grant, check_admin_group_is_not_admin,
          check_harbor_reads_harbor_roles, check_harbor_core_restarts_on_every_render, check_without_harbor])
