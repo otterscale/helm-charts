@@ -2,6 +2,46 @@
 
 The OtterScale hub: the server, the dashboard, and the Keycloak, Valkey and Harbor they use. `values.yaml` describes each setting.
 
+## Trusting a directory's CA
+
+Keycloak connects to an AD or LDAP server over LDAPS only when it trusts the CA that signed the server's certificate. For a CA that is not a public one, make the Secret `<release>-keycloak-truststore`. Keycloak loads every file in it when it starts, and keeps trusting the public CAs. The chart neither makes nor changes this Secret, so it stays through upgrades. Without it, Keycloak starts as usual.
+
+Keycloak does not start when a file in the Secret is not a valid certificate, and then nobody can log in. Check the file first, and restart Keycloak right after you make or change the Secret, not at the next upgrade.
+
+1. Check `ca.crt`, which may hold several PEM certificates, with the Java that Keycloak runs on:
+
+   ```sh
+   kubectl -n <namespace> exec -i <release>-keycloak-0 -c keycloak -- keytool -printcert < ca.crt
+   ```
+
+   It prints the owner and the dates of every certificate in the file. If it prints `Failed to parse input`, do not go on: Keycloak would fail on that file too.
+
+2. Check that the CA signed the certificate of the AD or LDAP server. The output must have `Verification: OK`:
+
+   ```sh
+   openssl s_client -connect <server>:636 -CAfile ca.crt < /dev/null
+   ```
+
+3. Make the Secret, or replace it:
+
+   ```sh
+   kubectl -n <namespace> create secret generic <release>-keycloak-truststore --from-file=ca.crt \
+     --dry-run=client -o yaml | kubectl apply -f -
+   ```
+
+4. Restart Keycloak, which reads the files only when it starts. With one replica, nobody can log in until it is back:
+
+   ```sh
+   kubectl -n <namespace> rollout restart statefulset <release>-keycloak
+   kubectl -n <namespace> rollout status statefulset <release>-keycloak --timeout=10m
+   ```
+
+If Keycloak does not come back, `kubectl -n <namespace> logs <release>-keycloak-0 -c keycloak` has `Failed to initialize truststore` and the file. Correct or delete the Secret, and delete the pod `<release>-keycloak-0`.
+
+An installation that has the CA in values of its own, such as `keycloak.extraVolumes`, needs the Secret before an upgrade that brings other values. Otherwise the users of the directory cannot log in after it.
+
+For a release whose name contains `keycloak`, read `<release>` in place of `<release>-keycloak` here.
+
 ## Keycloak setup job
 
 Keycloak imports `files/keycloak-realm.json` only when the realm does not exist yet, so a realm created by an earlier version of this chart does not get later changes to that file. With `keycloak.enabled`, a Job (`<release>-keycloak-setup`) runs after every install and upgrade and brings the realm to these settings of `files/keycloak-realm.json`:

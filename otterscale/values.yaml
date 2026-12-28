@@ -275,13 +275,26 @@ keycloak:
       mountPath: "/opt/keycloak/providers/otterscale-theme.jar"
       subPath: "otterscale-theme.jar"
       readOnly: true
+    - name: truststore
+      mountPath: "/opt/keycloak/conf/truststores"
+      readOnly: true
 
+  # truststore: the CAs Keycloak trusts besides the public ones, such as the
+  # one of a customer's LDAPS server. Keycloak loads every file of that folder
+  # when it starts. Not a value, since an upgrade that brings its own values
+  # would drop it: make the Secret by hand, see "Trusting a directory's CA" in
+  # README.md. optional: without the Secret Keycloak starts with an empty
+  # folder.
   extraVolumes: |
     - name: realm-import-volume
       secret:
         secretName: {{ include "keycloak.fullname" . }}-realm
     - name: theme-import-volume
       emptyDir: {}
+    - name: truststore
+      secret:
+        secretName: {{ include "keycloak.fullname" . }}-truststore
+        optional: true
 
 harbor:
   enabled: true
