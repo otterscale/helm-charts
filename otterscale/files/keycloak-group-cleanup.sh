@@ -252,11 +252,15 @@ finish() {
 }
 
 main() {
-	local entry directory mapper mapped name
+	local entry directory mapper mapped name out
 	exec 3>&1
 	trap finish EXIT
 	trap 'fail "clean up the groups" "stopped by a signal"' TERM
-	must "log in as client $KEYCLOAK_SETUP_CLIENT" log_in >/dev/null
+	out=$(log_in 2>&1) || {
+		(($? == 124)) ||
+			log "could not log in. If Keycloak refused client $KEYCLOAK_SETUP_CLIENT, the setup job of the next upgrade repairs it; $README_SECTION"
+		fail "log in as client $KEYCLOAK_SETUP_CLIENT" "$out"
+	}
 	remove_check
 	find_mappers
 	if ((${#brought[@]} == 0)); then

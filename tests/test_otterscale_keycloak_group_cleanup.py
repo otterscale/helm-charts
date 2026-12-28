@@ -305,10 +305,15 @@ def check_ends_by_itself_when_a_sync_hangs():
 
 
 def check_failures_are_in_the_log():
+    repair = "the setup job of the next upgrade repairs it"
     for refuse, step in (("config credentials", 'log in as client otterscale-keycloak-setup" failed'),
                          ("get components/mapper-ad", "read the group mapper")):
         changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), status=1, REFUSE=refuse)
         assert changes == [] and f'FAILED: step "{step}' in log and "403" in log, (refuse, changes, log)
+        assert (repair in log) == (refuse == "config credentials"), log
+    log = cleanup({}, status=1, HANG="config credentials", KEYCLOAK_DEADLINE_SECONDS="62")[1]
+    assert 'log in as client otterscale-keycloak-setup" failed: the job\'s own time ran out' in log, log
+    assert repair not in log, log
     changes, log = cleanup({"ad": server("here")}, group("a", day(30)), group("b", day(30)),
                            status=1, REFUSE="delete groups/id-a")
     assert changes == ["delete groups/id-b"], (changes, log)
