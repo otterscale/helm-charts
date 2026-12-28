@@ -234,7 +234,7 @@
       "enabled": true,
       "serviceAccountClientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
       "clientRoles": {
-        "{{ include "otterscale.keycloak.realmManagementClient" . }}": ["view-users"]
+        "{{ include "otterscale.keycloak.realmManagementClient" . }}": ["query-clients", "view-users"]
       }
     }
     {{- if .Values.keycloakSetup.enabled }},

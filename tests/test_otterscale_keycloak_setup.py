@@ -70,10 +70,35 @@ def check_no_job_without_keycloak():
     assert keycloak_setup_absent(render_otterscale("--set", "keycloak.enabled=false"))
 
 
+def keycloak_setup_admin_permissions(dashboard):
+    """The plan's settings that let the dashboard's service account see the
+    dashboard client, and platform admins manage it and the groups, and no
+    more: the last settings of every plan, in this order. A role of
+    realm-management must be given before the switch, a policy after it, and
+    whatever refers to a policy after that policy."""
+    return [
+        ("service-account-roles", dashboard, KEYCLOAK_SETUP_REALM_MANAGEMENT, "query-clients", "view-users"),
+        ("admin-permissions",),
+        ("policy", "role", "otterscale-platform-admin", f"roles={dashboard}/admin"),
+        ("policy", "user", "otterscale-dashboard-service-account", f"users={dashboard}"),
+        ("policy", "aggregate", "otterscale-dashboard-viewer", "decisionStrategy=AFFIRMATIVE",
+         "policies=otterscale-dashboard-service-account,otterscale-platform-admin"),
+        ("permission", "scope", "otterscale-dashboard-client-view", "resourceType=Clients",
+         f"resources={dashboard}", "scopes=view", "policies=otterscale-dashboard-viewer"),
+        ("permission", "scope", "otterscale-dashboard-client-manage", "resourceType=Clients",
+         f"resources={dashboard}", "scopes=manage,map-roles", "policies=otterscale-platform-admin"),
+        ("permission", "scope", "otterscale-groups-manage", "resourceType=Groups",
+         "resources=Groups", "scopes=manage,view", "policies=otterscale-platform-admin"),
+    ]
+
+
 def check_plan_is_the_realm_settings():
     # The same settings a new realm gets, taken from the realm the chart seeds.
     d = render_otterscale()
     plan = keycloak_setup_plan(d)
+    admin_permissions = keycloak_setup_admin_permissions(DASHBOARD)
+    assert plan[-len(admin_permissions):] == admin_permissions, plan
+    plan = plan[:-len(admin_permissions)]
     assert [s[:3] for s in plan] == [
         ("mapper", DASHBOARD, "roles-mapper"),
         ("mapper", DASHBOARD, "harbor-roles-mapper"),
@@ -91,9 +116,13 @@ def check_plan_is_the_realm_settings():
 
 
 def check_plan_follows_the_dashboard_client():
-    # The client's ID is a value. Its mappers, Harbor's admin role and the
-    # Admin API scope all name it, so none may keep the default ID.
+    # The client's ID is a value. Its mappers, Harbor's admin role, the Admin
+    # API scope and the admin permissions all name it, so none may keep the
+    # default ID.
     plan = keycloak_setup_plan(render_otterscale("--set", "keycloakRealm.clients.dashboard.id=hub"))
+    admin_permissions = keycloak_setup_admin_permissions("hub")
+    assert plan[-len(admin_permissions):] == admin_permissions, plan
+    plan = plan[:-len(admin_permissions)]
     assert [s[:3] for s in plan] == [
         ("mapper", "hub", "roles-mapper"),
         ("mapper", "hub", "harbor-roles-mapper"),
@@ -116,7 +145,9 @@ def check_plan_follows_the_admin_group():
 
 def check_plan_without_harbor_has_no_harbor_settings():
     plan = keycloak_setup_plan(render_otterscale("--set", "harbor.enabled=false"))
-    assert [s[:3] for s in plan] == [
+    admin_permissions = keycloak_setup_admin_permissions(DASHBOARD)
+    assert plan[-len(admin_permissions):] == admin_permissions, plan
+    assert [s[:3] for s in plan[:-len(admin_permissions)]] == [
         ("mapper", DASHBOARD, "roles-mapper"),
         ("admin-api-scope", DASHBOARD),
         ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
@@ -133,6 +164,18 @@ def check_plan_gives_the_admin_api_scope_where_the_realm_does():
     got = [s[1] for s in keycloak_setup_plan(d) if s[0] == "admin-api-scope"]
     assert DASHBOARD in want, want
     assert got == want, (got, want)
+
+
+def check_nobody_gets_a_role_that_reads_every_client():
+    # view-clients and manage-clients reach the secret of every client, also
+    # the setup client's, which holds manage-realm. Only that client may have
+    # one, and the dashboard client's admin role must not bring one along.
+    d = render_otterscale()
+    realm = keycloak_realm(d, RELEASE)
+    roles = {u["username"]: u.get("clientRoles", {}).get(KEYCLOAK_SETUP_REALM_MANAGEMENT) for u in realm["users"]}
+    assert roles.pop(f"service-account-{KEYCLOAK_SETUP_CLIENT}") == KEYCLOAK_SETUP_CLIENT_ROLES, roles
+    assert roles == {"admin": None, f"service-account-{DASHBOARD}": ["query-clients", "view-users"]}, roles
+    assert not [r for r in realm["roles"]["client"][DASHBOARD] if r["composite"]], realm["roles"]
 
 
 def check_realm_that_does_not_parse_fails_the_render():
@@ -417,7 +460,7 @@ if __name__ == "__main__":
          check_job_runs_the_chart_script, check_script_parses, check_job_lifecycle,
          check_plan_is_the_realm_settings, check_plan_follows_the_dashboard_client, check_plan_follows_the_admin_group,
          check_plan_without_harbor_has_no_harbor_settings, check_plan_gives_the_admin_api_scope_where_the_realm_does,
-         check_realm_that_does_not_parse_fails_the_render,
+         check_nobody_gets_a_role_that_reads_every_client, check_realm_that_does_not_parse_fails_the_render,
          check_default_keycloak_makes_the_admin_api_scope, check_job_uses_keycloaks_image_service_and_admin,
          check_job_image_follows_keycloaks_digest, check_job_url_follows_keycloaks_path_and_port,
          check_failure_names_the_log_to_read, check_wait_seconds_is_a_positive_whole_number,

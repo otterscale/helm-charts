@@ -28,6 +28,13 @@
 #   mapper <clientId> <name> <protocol> <protocolMapper> <key=value>...
 #   group-role <group> <clientId> <role>
 #   admin-api-scope <clientId>
+#   service-account-roles <clientId> <clientId of the roles> <role>...
+#   admin-permissions
+#   policy <type> <name> <key=value>...
+#   permission <type> <name> <key=value>...
+# policy and permission need admin-permissions before them, and
+# service-account-roles goes before it: see ensure_service_account_roles. See
+# ensure_authz for their keys.
 set -uo pipefail
 
 KCADM=/opt/keycloak/bin/kcadm.sh
@@ -251,6 +258,13 @@ client_uuid() {
 	printf '%s' "$uuid"
 }
 
+# client_role CLIENT_ID ROLE: Keycloak's id of the client's role.
+client_role() {
+	local cid
+	cid=$(client_uuid "$1") || exit 1
+	must "find role $2 of client $1" realm_kcadm get "clients/$cid/roles/$2" --fields id --format csv --noquotes
+}
+
 # ensure_mapper CLIENT_ID NAME PROTOCOL PROTOCOL_MAPPER KEY=VALUE...
 # Only the keys given are compared and set: Keycloak adds keys of its own to a
 # mapper's config, and an admin may have added others. Keycloak 26.8.2, for
@@ -340,6 +354,133 @@ ensure_admin_api_scope() {
 	add_admin_api_scope realm_kcadm "$1" "$cid"
 }
 
+# service_account CLIENT_ID: Keycloak's id of the user of the client's service
+# account.
+service_account() {
+	local cid
+	cid=$(client_uuid "$1") || exit 1
+	must "find the service account of client $1" realm_kcadm get "clients/$cid/service-account-user" \
+		--fields id --format csv --noquotes
+}
+
+# ensure_service_account_roles CLIENT_ID FROM ROLE...: the client's service
+# account has the roles of client FROM. Once admin permissions are on, Keycloak
+# 26.8.2 lets only an admin of the master realm give a role of
+# realm-management (403 for any other), so the plan has this before them.
+ensure_service_account_roles() {
+	local client=$1 from=$2 user from_cid have role out
+	shift 2
+	user=$(service_account "$client") || exit 1
+	from_cid=$(client_uuid "$from") || exit 1
+	have=$(must "read the roles of the service account of client $client" realm_kcadm get \
+		"users/$user/role-mappings/clients/$from_cid/composite" --fields name --format csv --noquotes) || exit 1
+	for role in "$@"; do
+		if grep -qxF "$role" <<<"$have"; then
+			log "client $client: its service account already has role $role of $from"
+			continue
+		fi
+		out=$(realm_kcadm add-roles --uid "$user" --cclientid "$from" --rolename "$role" 2>&1) ||
+			fail "give the service account of client $client role $role of $from" \
+				"$out. Where the realm's Admin Permissions are on already, only an admin of the master realm can: Clients > $client > Service account roles > Assign role"
+		log "client $client: gave its service account role $role of $from"
+	done
+}
+
+# ensure_admin_permissions: Keycloak's fine-grained admin permissions are on
+# for the realm. Sets AUTHZ, where the policies and permissions are. Sends that
+# one setting only: a merge would send back the whole realm.
+ensure_admin_permissions() {
+	local on cid
+	on=$(must "read whether admin permissions are on" kcadm get "realms/$KEYCLOAK_REALM" \
+		--fields adminPermissionsEnabled --format csv --noquotes) || exit 1
+	if [[ $on == true ]]; then
+		log "admin permissions are already on"
+	else
+		must "turn on admin permissions" kcadm update "realms/$KEYCLOAK_REALM" --no-merge \
+			-s adminPermissionsEnabled=true >/dev/null || exit 1
+		log "turned on admin permissions"
+	fi
+	cid=$(client_uuid admin-permissions) || exit 1
+	AUTHZ=clients/$cid/authz/resource-server
+}
+
+# sorted_list: the lines of stdin, sorted and joined by commas.
+sorted_list() { sort | paste -sd, -; }
+
+# ensure_authz KIND TYPE NAME KEY=VALUE...: the admin permissions have the
+# policy or permission (KIND) NAME with these settings and no others. The keys
+# are those of Keycloak's API, with names in place of its ids:
+#   roles=<clientId>/<role>   whoever holds the role, also through a group
+#   users=<clientId>          that client's service account
+#   policies=<name>,...       the policies it combines
+#   decisionStrategy=...      how; UNANIMOUS (all of them) when left out
+#   resourceType=<type>       what a permission is for
+#   resources=<clientId>      the one client, or <type> for all of that type
+#   scopes=<scope>,...        what it lets do
+ensure_authz() {
+	local kind=$1 type=$2 name=$3 strategy=UNANIMOUS settings='' links=() kv value resource_type=''
+	local link rows row id='' want got body names
+	shift 3
+	for kv in "$@"; do
+		value=${kv#*=}
+		case ${kv%%=*} in
+		roles)
+			value=$(client_role "${value%/*}" "${value##*/}") || exit 1
+			settings+=",\"roles\":[{\"id\":\"$value\",\"required\":false}],\"fetchRoles\":true"
+			;;
+		users)
+			value=$(service_account "$value") || exit 1
+			settings+=",\"users\":[\"$value\"]"
+			;;
+		decisionStrategy) strategy=$value ;;
+		resourceType)
+			resource_type=$value
+			settings+=",\"resourceType\":\"$value\""
+			;;
+		resources)
+			[[ $value == "$resource_type" ]] || value=$(client_uuid "$value") || exit 1
+			links+=("resources=$value")
+			;;
+		policies | scopes) links+=("${kv%%=*}=$(tr , '\n' <<<"$value" | sorted_list)") ;;
+		*) fail "read the plan" "unknown setting ${kv%%=*} of $kind $name" ;;
+		esac
+	done
+	want="{\"logic\":\"POSITIVE\",\"decisionStrategy\":\"$strategy\"$settings}"
+	body="{\"name\":\"$name\",${want#\{}"
+	for link in "${links[@]}"; do
+		want+=$'\n'$link
+		value=${link#*=}
+		body="${body%\}},\"${link%%=*}\":[\"${value//,/\",\"}\"]}"
+	done
+
+	# name= also finds longer names, and Keycloak returns 100 without max.
+	rows=$(must "find $kind $name" realm_kcadm get "$AUTHZ/$kind" -q "name=$name" -q max=1000 \
+		--fields id,name,type --format csv --noquotes) || exit 1
+	while IFS= read -r row; do
+		[[ ${row#*,} == "$name,$type" ]] && id=${row%%,*}
+	done <<<"$rows"
+	if [[ -z $id ]]; then
+		must "add $kind $name" realm_kcadm create "$AUTHZ/$kind/$type" -b "$body" >/dev/null || exit 1
+		log "admin permissions: added $kind $name"
+		return
+	fi
+
+	got=$(must "read $kind $name" realm_kcadm get "$AUTHZ/$kind/$type/$id" \
+		--fields 'logic,decisionStrategy,resourceType,roles(id,required),fetchRoles,users') || exit 1
+	got=${got//[[:space:]]/}
+	for link in "${links[@]%%=*}"; do
+		names=$(must "read the $link of $kind $name" realm_kcadm get \
+			"$AUTHZ/policy/$id/${link/#policies/associatedPolicies}" --fields name --format csv --noquotes) || exit 1
+		got+=$'\n'$link=$(sorted_list <<<"$names")
+	done
+	if [[ $got == "$want" ]]; then
+		log "admin permissions: $kind $name is already set"
+		return
+	fi
+	must "update $kind $name" realm_kcadm update "$AUTHZ/$kind/$type/$id" --no-merge -b "$body" >/dev/null || exit 1
+	log "admin permissions: updated $kind $name"
+}
+
 # configure DEADLINE: one run through the plan.
 configure() {
 	local fields
@@ -350,6 +491,9 @@ configure() {
 		mapper) ensure_mapper "${fields[@]:1}" ;;
 		group-role) ensure_group_role "${fields[@]:1}" ;;
 		admin-api-scope) ensure_admin_api_scope "${fields[@]:1}" ;;
+		service-account-roles) ensure_service_account_roles "${fields[@]:1}" ;;
+		admin-permissions) ensure_admin_permissions ;;
+		policy | permission) ensure_authz "${fields[@]}" ;;
 		'') ;;
 		*) fail "read the plan" "unknown setting ${fields[0]}" ;;
 		esac

@@ -216,8 +216,8 @@ realm-management
 The roles of the realm-management client that the setup client's service
 account holds, space-separated: the fewest the Job runs with on Keycloak
 26.8.2. Without manage-clients it cannot find a client, without manage-users a
-group, and without manage-realm it cannot add or change a mapper (Keycloak
-26.8.2 takes manage-realm for that).
+group, and without manage-realm it cannot add or change a mapper or set the
+admin permissions (Keycloak 26.8.2 takes manage-realm for that).
 */ -}}
 {{- define "otterscale.keycloakSetup.clientRoles" -}}
 manage-clients manage-realm manage-users

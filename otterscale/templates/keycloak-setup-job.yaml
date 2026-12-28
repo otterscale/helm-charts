@@ -5,8 +5,11 @@ chart seeds a new Keycloak with, so the two cannot drift apart: every client
 role mapper (the roles claim and harbor_roles), every client role each group
 holds (Harbor's admin role on its admin group), and the Admin API's client
 scope on each client that has it among its default scopes (the dashboard's,
-which Keycloak 26.8.2 gives to its own admin clients only). What the realm
-leaves out, such as Harbor's mappers without Harbor, the Job leaves out too.
+which Keycloak 26.8.2 gives to its own admin clients only), and the roles of
+each service account but the Job's own, which it checks as it logs in. What the
+realm leaves out, such as Harbor's mappers without Harbor, the Job leaves out
+too. The admin permissions are here only: they refer to a client by the id
+Keycloak gives it, which files/keycloak-realm.json cannot know.
 */ -}}
 {{- $realm := include "otterscale.keycloak.realm" . | fromJson }}
 {{- /* fromJson reports a failure as a map with only an Error key; left alone,
@@ -65,6 +68,29 @@ data:
     {{- if has $adminApiScope ($client.defaultClientScopes | default list) }}
     {{ join "\t" (list "admin-api-scope" $client.clientId) }}
     {{- end }}
+    {{- end }}
+    {{- range $user := $realm.users }}
+    {{- if and $user.serviceAccountClientId (ne $user.serviceAccountClientId (include "otterscale.keycloakSetup.clientId" $)) }}
+    {{- range $client, $roles := $user.clientRoles }}
+    {{ join "\t" (concat (list "service-account-roles" $user.serviceAccountClientId $client) $roles) }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- /* Who may do what in Keycloak's Admin API, on the dashboard client
+    and the groups only. Keycloak lets a request through only when every
+    permission for that scope passes, and has no strategy but UNANIMOUS for a
+    permission, so view has one permission, with a policy that takes either. */}}
+    {{- $dashboard := .Values.keycloakRealm.clients.dashboard.id }}
+    {{- range $setting := list
+      (list "admin-permissions")
+      (list "policy" "role" "otterscale-platform-admin" (printf "roles=%s/admin" $dashboard))
+      (list "policy" "user" "otterscale-dashboard-service-account" (printf "users=%s" $dashboard))
+      (list "policy" "aggregate" "otterscale-dashboard-viewer" "decisionStrategy=AFFIRMATIVE" "policies=otterscale-dashboard-service-account,otterscale-platform-admin")
+      (list "permission" "scope" "otterscale-dashboard-client-view" "resourceType=Clients" (printf "resources=%s" $dashboard) "scopes=view" "policies=otterscale-dashboard-viewer")
+      (list "permission" "scope" "otterscale-dashboard-client-manage" "resourceType=Clients" (printf "resources=%s" $dashboard) "scopes=manage,map-roles" "policies=otterscale-platform-admin")
+      (list "permission" "scope" "otterscale-groups-manage" "resourceType=Groups" "resources=Groups" "scopes=manage,view" "policies=otterscale-platform-admin")
+    }}
+    {{ join "\t" $setting }}
     {{- end }}
 ---
 apiVersion: batch/v1
