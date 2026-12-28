@@ -12,8 +12,9 @@ CHECK=otterscale-group-check
 MAPPER_FILE=/tmp/keycloak-group-mapper.json
 # Keycloak returns 10 subgroups to a request that sets no max.
 MAX=1000000
-# A sync that hangs leaves this long to remove the mapper and the group.
+# A sync that hangs leaves this long to remove the mapper.
 SPARE_SECONDS=600
+SHOWN_NAMES=5
 
 # An objectGUID or an entryUUID as Keycloak writes it. A mapper that named groups
 # by cn before leaves its attributes on groups with other names, and Keycloak's
@@ -26,10 +27,10 @@ README_SECTION='see "Groups gone from the directory" in the README.md of the ott
 declare -a mappers=()
 declare -a brought=()
 declare -A seen=()
+declare -A found=()
 declare -A lacks=()
-found=0
+declare -a unidentified=()
 compared=0
-unidentified=0
 checking=''
 late_sync=''
 failed=0
@@ -150,10 +151,10 @@ origin() {
 
 judge() {
 	local id=$1 name=$2 subgroups=$3 mapped=${seen[$2]-} label since start attribute
-	[[ -z $mapped ]] || ((found += 1))
+	[[ -z $mapped ]] || found[$name]=1
 	label=$(origin) || {
 		for attribute in ${mapped//,/ }; do
-			[[ -n ${has[$attribute]-} ]] || lacks[$attribute]=$((${lacks[$attribute]-0} + 1))
+			[[ -n ${has[$attribute]-} ]] || lacks[$attribute]+=$name$'\n'
 		done
 		return 0
 	}
@@ -165,7 +166,7 @@ judge() {
 		return
 	fi
 	if ! [[ $name =~ $IDENTIFIER ]]; then
-		((unidentified += 1))
+		unidentified+=("$name")
 		return
 	fi
 	if ! [[ $since =~ ^\[\ \"([0-9]{4}-[0-9]{2}-[0-9]{2})\"\ \]$ ]] ||
@@ -209,16 +210,28 @@ judge_groups() {
 	done <<<"$groups"
 }
 
+first_of() {
+	local shown
+	printf -v shown '%s, ' "${@:1:SHOWN_NAMES}"
+	printf '%s' "${shown%, }"
+	(($# <= SHOWN_NAMES)) || printf ' and %s more' "$(($# - SHOWN_NAMES))"
+}
+
 report_unwatched() {
-	local attribute
-	if ((${#seen[@]} > found)); then
-		log "$((${#seen[@]} - found)) groups of the directories are not at the top level in Keycloak, the only one this job reads: they did not sync yet, or the Groups Path of their mapper is not /"
+	local name attribute names=()
+	for name in "${!seen[@]}"; do
+		# A mapper whose groups are not watched has no attributes here.
+		[[ ${seen[$name]} == , || -n ${found[$name]-} ]] || names+=("$name")
+	done
+	if ((${#names[@]} > 0)); then
+		log "${#names[@]} groups of the directories are not at the top level in Keycloak, the only one this job reads: $(first_of "${names[@]}"). They did not sync yet, or their mapper has Preserve Group Inheritance on, or a Groups Path other than /"
 	fi
 	for attribute in "${!lacks[@]}"; do
-		log "${lacks[$attribute]} groups of the directories have no $attribute, so they look like Keycloak's own: take it out of Mapped Group Attributes unless every group has it"
+		mapfile -t names <<<"${lacks[$attribute]%$'\n'}"
+		log "${#names[@]} groups of the directories have no $attribute, so they look like Keycloak's own: $(first_of "${names[@]}"). Sync the groups if the attribute was added to Mapped Group Attributes since the last sync, or take it out if not every group has it"
 	done
-	if ((unidentified > 0)); then
-		log "$unidentified groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name, so this job leaves them alone"
+	if ((${#unidentified[@]} > 0)); then
+		log "${#unidentified[@]} groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name, so this job leaves them alone: $(first_of "${unidentified[@]}"); $README_SECTION"
 	fi
 }
 

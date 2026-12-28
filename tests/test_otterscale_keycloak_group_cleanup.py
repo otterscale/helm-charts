@@ -220,12 +220,25 @@ def check_logs_the_groups_it_does_not_watch():
     old = group("old", day(90), name="old", **whole)
     changes, log = cleanup({"ad": ad}, group("a", **whole), group("b"), group("gone", day(90)), old)
     assert changes == [], (changes, log)
-    assert "1 groups of the directories are not at the top level" in log, log
-    assert "1 groups of the directories have no description," in log, log
-    assert "1 groups have the attributes of a directory's groups, but no objectGUID" in log, log
+    for start, name, end in [
+        ("1 groups of the directories are not at the top level", guid("deep"), "Preserve Group Inheritance on"),
+        ("1 groups of the directories have no description,", guid("b"), "Sync the groups"),
+        ("1 groups have the attributes of a directory's groups, but no objectGUID", "old", "README.md"),
+    ]:
+        lines = [line for line in log.splitlines() if start in line and f': "{name}"' in line and end in line]
+        assert len(lines) == 1, (start, log)
     assert "done: the directories have 3 groups, compared with 2 groups in Keycloak" in log, log
     log = cleanup({"ad": server("a")}, group("a"), group("gone"))[1]
     assert len(log.splitlines()) == 2 and "have 1 groups, compared with 2 groups in Keycloak" in log, log
+    line = cleanup({"ad": server(*"abcdefg")})[1].splitlines()[0]
+    assert "7 groups of the directories" in line and line.count('==", ') == 4 and '==" and 2 more. ' in line, line
+
+
+def check_does_not_report_the_groups_of_a_mapper_it_does_not_watch():
+    for other in (server("deep", "x", named_by="cn", attributes="cn,entryDN"), server("deep", "x", attributes="")):
+        log = cleanup({"ad": server("a"), "other": other}, group("a"),
+                      group("x", cn=["x"]), group("named", name="x", cn=["x"]))[1].splitlines()
+        assert len(log) == 2 and "directory other: group mapper" in log[0] and "done: " in log[1], log
 
 
 def check_a_group_of_any_server_is_not_gone():
@@ -251,7 +264,9 @@ def check_syncs_into_a_group_of_its_own_only():
     state = realm({"ad": server("here")}, [group("here")])
     _, log, changes, state = run_script(DOCS, cleanup_pod(DOCS), "keycloak-group-cleanup", state,
                                         REFUSE="delete components/")
-    theirs, ours = [c for c in state["components"] if c["providerId"] == "group-ldap-mapper"]
+    mappers = [c for c in state["components"] if c["providerId"] == "group-ldap-mapper"]
+    assert len(mappers) == 2, (mappers, log)
+    theirs, ours = mappers
     config = {**theirs["config"], "groups.path": [f"/{CHECK}"], "mode": ["READ_ONLY"],
               "preserve.group.inheritance": ["false"], "drop.non.existing.groups.during.sync": ["false"]}
     assert ours == {**theirs, "id": f"id-{CHECK}", "name": CHECK, "config": config}, (ours, log)
@@ -309,7 +324,8 @@ if __name__ == "__main__":
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
          check_deletes_no_group_because_of_a_mapper_with_another_attribute,
          check_changes_nothing_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
-         check_logs_the_groups_it_does_not_watch, check_a_group_of_any_server_is_not_gone,
+         check_logs_the_groups_it_does_not_watch,
+         check_does_not_report_the_groups_of_a_mapper_it_does_not_watch, check_a_group_of_any_server_is_not_gone,
          check_reads_every_group_of_a_large_server, check_syncs_into_a_group_of_its_own_only,
          check_removes_its_mapper_and_group_however_it_ends, check_fails_while_its_mapper_is_still_there,
          check_ends_by_itself_when_a_sync_hangs, check_failures_are_in_the_log])

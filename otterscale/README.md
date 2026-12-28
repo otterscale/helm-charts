@@ -99,12 +99,14 @@ The CronJob accepts only these two attributes. It deletes no group because of a 
 
 After a change from `cn`, Keycloak makes the groups again under their new names, without grants. Assign the grants again, and delete the old groups by hand, but not the Harbor admin group. The CronJob leaves the old groups alone. After a change from an identifier to `cn`, the groups named by the identifier are no longer in use either, and the CronJob deletes them after 30 days when another mapper goes by an identifier and brings the same attributes.
 
+Turn **Preserve Group Inheritance** of the group mapper off, and keep its **Groups Path** at `/`. The CronJob reads only the top level of Keycloak's groups, so it never marks or deletes a group inside another one.
+
 The CronJob runs once a day, as the setup client:
 
 - The first run that misses a group sets the group's attribute `missing-since` to that day, such as `2026-12-28` (UTC). The dashboard reads it. When the group is back, the next run removes the attribute.
 - A run changes no group when it cannot tell which ones are gone: when the server did not sync, when any of its groups failed to sync, or when it synced no group. With several servers, this holds for each of them, also for one whose mapper goes by another attribute, and a group is gone only when none of them has it. The log says why such a run changed nothing.
-- It takes a group for one of a server only when the group is at the top level and has every attribute in **Mapped Group Attributes** of a group mapper, such as `sAMAccountName,distinguishedName` for AD. It leaves all others alone, such as the Harbor admin group. It leaves the groups of a mapper without attributes in that field alone too, and the log says so.
-- Its log counts the groups of the server that it does not watch, and says why: they are not at the top level, or lack one of those attributes.
+- It takes a group for one of a server only when the group is at the top level, has an `objectGUID` or `entryUUID` as its name, and has every attribute in **Mapped Group Attributes** of a group mapper that goes by one of these two, such as `sAMAccountName,distinguishedName` for AD. It leaves all others alone, such as the Harbor admin group. It leaves the groups of a mapper without attributes in that field alone too, and the log says so.
+- Its log counts the groups that it does not watch, names the first few, and says why: they are not at the top level, lack one of those attributes, or have another kind of name.
 - It does not delete a group that has subgroups, and logs that it left the group.
 
 It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left. When a sync does not end in time, the run leaves the group to the next run too, because Keycloak may still be syncing, and without the group it would sync into the top level. When Keycloak does not answer it, the run fails within an hour, and its log has the step. When Keycloak refuses the client, the setup Job of the next upgrade repairs it.
