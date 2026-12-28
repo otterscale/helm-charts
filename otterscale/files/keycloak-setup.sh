@@ -12,11 +12,9 @@
 # repair it, then goes on as the client. When neither can log in, prints the
 # steps to make the client by hand.
 #
-# Environment: KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_SETUP_CLIENT,
-# KEYCLOAK_SETUP_CLIENT_FILE (its settings), KEYCLOAK_SETUP_CLIENT_ROLES (its
-# roles of KEYCLOAK_REALM_MANAGEMENT), KEYCLOAK_ADMIN_API_SCOPE,
-# KC_CLI_CLIENT_SECRET (its secret, which kcadm.sh reads by itself),
-# KEYCLOAK_ADMIN_USER, KC_CLI_PASSWORD (the admin password, which kcadm.sh
+# Environment: that of common.sh, KEYCLOAK_SETUP_CLIENT_FILE (the client's
+# settings), KEYCLOAK_SETUP_CLIENT_ROLES (its roles of
+# KEYCLOAK_REALM_MANAGEMENT), KEYCLOAK_ADMIN_API_SCOPE, KEYCLOAK_ADMIN_USER, KC_CLI_PASSWORD (the admin password, which kcadm.sh
 # reads by itself), KEYCLOAK_WAIT_SECONDS, KEYCLOAK_SETUP_PLAN,
 # KEYCLOAK_SETUP_MANUAL_STEPS (the steps to print); named in messages only:
 # KEYCLOAK_SETUP_CLIENT_SECRET_NAME, KEYCLOAK_ADMIN_SECRET,
@@ -38,10 +36,11 @@
 # ensure_authz for their keys.
 set -uo pipefail
 
-KCADM=/opt/keycloak/bin/kcadm.sh
-KCADM_CONFIG=/tmp/kcadm.config
+LOG_NAME=keycloak-setup
+# shellcheck source=keycloak-common.sh
+. "${BASH_SOURCE[0]%/*}/common.sh"
+
 ADMIN_KCADM_CONFIG=/tmp/kcadm-admin.config
-ERROR_FILE=/tmp/keycloak-setup.error
 # Present when Keycloak answered, and turned down both the client and the
 # admin.
 NO_LOGIN_FILE=/tmp/keycloak-setup.no-login
@@ -51,26 +50,6 @@ HTTP_TIMEOUT_SECONDS=10
 REALM_MANAGEMENT=$KEYCLOAK_REALM_MANAGEMENT
 FIX_HINT="Helm shows only that the job failed; this log has the reason: $KEYCLOAK_SETUP_LOG_COMMAND. Fix the cause and upgrade again, or set it by hand and turn this job off with keycloakSetup.enabled=false: see \"Keycloak setup job\" in the README.md of the otterscale chart."
 
-log() { printf 'keycloak-setup: %s\n' "$*"; }
-
-# fail STEP REASON: records why the run stopped and ends it.
-fail() {
-	printf 'step "%s" failed: %s\n' "$1" "$2" >"$ERROR_FILE"
-	exit 1
-}
-
-# must STEP COMMAND...: prints COMMAND's output. When COMMAND fails, ends the
-# run with STEP, and COMMAND's output as the reason.
-must() {
-	local step=$1 out
-	shift
-	out=$("$@" 2>&1) || fail "$step" "$out"
-	printf '%s' "$out"
-}
-
-# Not from stdin, which is the plan inside configure's loop.
-kcadm() { "$KCADM" "$@" --config "$KCADM_CONFIG" </dev/null; }
-realm_kcadm() { kcadm "$@" -r "$KEYCLOAK_REALM"; }
 # As the admin, only to make or repair the client. stdin is passed on, for
 # the client secret, which must not be an argument. Without the client's
 # secret in the environment: kcadm.sh 26.8.2 reads KC_CLI_CLIENT_SECRET only
@@ -125,8 +104,7 @@ cannot_tell() {
 # run needs. When not, prints why and returns 1.
 client_ready() {
 	local out cid user rm have role missing=()
-	out=$(kcadm config credentials --server "$KEYCLOAK_URL" --realm "$KEYCLOAK_REALM" \
-		--client "$KEYCLOAK_SETUP_CLIENT" 2>&1) || {
+	out=$(log_in 2>&1) || {
 		printf 'it cannot log in: %s' "${out##*$'\n'}"
 		return 1
 	}

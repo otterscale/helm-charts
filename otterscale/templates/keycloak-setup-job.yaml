@@ -12,16 +12,8 @@ too. Two things are here only: the admin permissions, which refer to a client
 by the id Keycloak gives it, so files/keycloak-realm.json cannot have them, and
 the mapper an earlier chart gave the Harbor client, for the Job to remove.
 */ -}}
-{{- $realm := include "otterscale.keycloak.realm" . | fromJson }}
-{{- /* fromJson reports a failure as a map with only an Error key; left alone,
-the Job would get an empty plan and no realm name. */ -}}
-{{- if hasKey $realm "Error" }}
-  {{- fail (printf "files/keycloak-realm.json is not valid JSON once the values are written into it: %s. A value it takes, such as a client id or secret under keycloakRealm, or harborOIDC.adminGroup, likely holds a double quote or a backslash" $realm.Error) }}
-{{- end }}
-{{- if not $realm.realm }}
-  {{- fail "files/keycloak-realm.json has no \"realm\": the Keycloak setup job needs the name of the realm it works on" }}
-{{- end }}
-{{- $name := printf "%s-setup" (include "otterscale.keycloak.fullname" .) }}
+{{- $realm := include "otterscale.keycloakSetup.realm" . | fromJson }}
+{{- $name := include "otterscale.keycloakSetup.name" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -31,6 +23,8 @@ metadata:
     {{- include "otterscale.labels" . | nindent 4 }}
     app.kubernetes.io/component: keycloak-setup
 data:
+  common.sh: |
+    {{- .Files.Get "files/keycloak-common.sh" | nindent 4 }}
   setup.sh: |
     {{- .Files.Get "files/keycloak-setup.sh" | nindent 4 }}
   # The client the Job logs in as, as the realm has it, for the Job to make
@@ -135,20 +129,11 @@ spec:
           type: RuntimeDefault
       containers:
         - name: keycloak-setup
-          # Keycloak's own image, for kcadm.sh: no other image to ship.
-          {{- with .Values.keycloak.image }}
-          image: "{{ .repository }}{{ if .digest }}@{{ .digest }}{{ else }}:{{ .tag }}{{ end }}"
-          imagePullPolicy: {{ .pullPolicy }}
-          {{- end }}
+          {{- include "otterscale.keycloakSetup.image" . | nindent 10 }}
           command: ["/bin/bash", "/etc/keycloak-setup/setup.sh"]
           env:
-            - name: KEYCLOAK_URL
-              value: {{ printf "http://%s-http:%v%s" (include "otterscale.keycloak.fullname" .) .Values.keycloak.service.httpPort (include "otterscale.keycloak.relativePath" .) | quote }}
-            - name: KEYCLOAK_REALM
-              value: {{ $realm.realm | quote }}
-            # The client the Job logs in as, and what it needs.
-            - name: KEYCLOAK_SETUP_CLIENT
-              value: {{ include "otterscale.keycloakSetup.clientId" . | quote }}
+            {{- include "otterscale.keycloakSetup.clientEnv" . | nindent 12 }}
+            # What the client needs.
             - name: KEYCLOAK_SETUP_CLIENT_FILE
               value: /etc/keycloak-setup/setup-client.json
             - name: KEYCLOAK_SETUP_CLIENT_ROLES
@@ -157,18 +142,12 @@ spec:
               value: {{ include "otterscale.keycloak.realmManagementClient" . | quote }}
             - name: KEYCLOAK_ADMIN_API_SCOPE
               value: {{ include "otterscale.keycloak.adminApiScope" . | quote }}
-            # kcadm.sh reads the client secret from KC_CLI_CLIENT_SECRET, and
-            # the password from KC_CLI_PASSWORD, so neither is ever an
-            # argument that the pod's process list shows.
-            - name: KC_CLI_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "otterscale.keycloakSetup.clientSecretName" . }}
-                  key: {{ include "otterscale.keycloak.clientSecretKey" . }}
             - name: KEYCLOAK_SETUP_CLIENT_SECRET_NAME
               value: {{ include "otterscale.keycloakSetup.clientSecretName" . | quote }}
             # Keycloak's own admin credentials, from where Keycloak reads them:
-            # only to make or repair the client when it cannot log in.
+            # only to make or repair the client when it cannot log in. kcadm.sh
+            # reads the password from KC_CLI_PASSWORD, so it is never an
+            # argument either.
             - name: KEYCLOAK_ADMIN_USER
               valueFrom:
                 configMapKeyRef:

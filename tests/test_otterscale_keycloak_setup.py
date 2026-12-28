@@ -29,6 +29,7 @@ KEYCLOAK_SETUP_CLIENT_ROLES = ["manage-clients", "manage-realm", "manage-users"]
 KEYCLOAK_SETUP_ADMIN_API_SCOPE = "kc-admin-api"
 KEYCLOAK_SETUP_README = os.path.join(CHART, "README.md")
 KEYCLOAK_SETUP_SCRIPT = os.path.join(CHART, "files", "keycloak-setup.sh")
+KEYCLOAK_SETUP_COMMON = os.path.join(CHART, "files", "keycloak-common.sh")
 KEYCLOAK_SETUP_STEPS_BEGIN = "<!-- keycloak-setup-manual-steps:begin -->"
 KEYCLOAK_SETUP_STEPS_END = "<!-- keycloak-setup-manual-steps:end -->"
 
@@ -324,16 +325,24 @@ def check_job_runs_the_chart_script():
     with open(KEYCLOAK_SETUP_SCRIPT) as f:
         script = f.read()
     assert script.strip(), f"{KEYCLOAK_SETUP_SCRIPT} is empty"
-    assert keycloak_setup_script(render_otterscale()) == script, "the Job's script is not files/keycloak-setup.sh"
+    d = render_otterscale()
+    assert keycloak_setup_script(d) == script, "the Job's script is not files/keycloak-setup.sh"
+    # It sources common.sh from its own folder.
+    with open(KEYCLOAK_SETUP_COMMON) as f:
+        common = f.read()
+    folder = os.path.dirname(keycloak_setup_container(d)["command"][-1])
+    assert common.strip() and keycloak_setup_mounted_file(d, f"{folder}/common.sh") == common, folder
 
 
 def check_script_parses():
     # The script only ever runs in a cluster; a syntax error would otherwise
     # show first as a failed install or upgrade.
     assert shutil.which("bash"), "bash is needed to check the syntax of the Job's script"
-    r = subprocess.run(["bash", "-n"], input=keycloak_setup_script(render_otterscale()),
-                       capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
+    d = render_otterscale()
+    folder = os.path.dirname(keycloak_setup_container(d)["command"][-1])
+    for script in (keycloak_setup_script(d), keycloak_setup_mounted_file(d, f"{folder}/common.sh")):
+        r = subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
 
 
 def check_job_lifecycle():

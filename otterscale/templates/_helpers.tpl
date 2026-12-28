@@ -188,6 +188,22 @@ the settings it brings an existing realm to from it too.
 {{- tpl (.Files.Get "files/keycloak-realm.json") . -}}
 {{- end -}}
 
+{{- /*
+The same realm for what runs against it, which fails on a realm that does not
+parse: fromJson reports that as a map with only an Error key, and left alone,
+the Job would get an empty plan and no realm name.
+*/ -}}
+{{- define "otterscale.keycloakSetup.realm" -}}
+{{- $realm := include "otterscale.keycloak.realm" . | fromJson -}}
+{{- if hasKey $realm "Error" -}}
+  {{- fail (printf "files/keycloak-realm.json is not valid JSON once the values are written into it: %s. A value it takes, such as a client id or secret under keycloakRealm, or harborOIDC.adminGroup, likely holds a double quote or a backslash" $realm.Error) -}}
+{{- end -}}
+{{- if not $realm.realm -}}
+  {{- fail "files/keycloak-realm.json has no \"realm\": the Keycloak setup job needs the name of the realm it works on" -}}
+{{- end -}}
+{{- toJson $realm -}}
+{{- end -}}
+
 {{- /* Keycloak reads its admin user from this ConfigMap. */ -}}
 {{- define "otterscale.keycloak.envConfigMapName" -}}
 {{- printf "%s-env" (include "otterscale.keycloak.fullname" .) -}}
@@ -245,6 +261,35 @@ client-secret
     "name" (include "otterscale.keycloakSetup.clientSecretName" .)
     "key" (include "otterscale.keycloak.clientSecretKey" .)
     "override" "" "length" 32) -}}
+{{- end -}}
+
+{{- define "otterscale.keycloakSetup.name" -}}
+{{- printf "%s-setup" (include "otterscale.keycloak.fullname" .) -}}
+{{- end -}}
+
+{{- /* Keycloak's own image, for kcadm.sh: no other image to ship. */ -}}
+{{- define "otterscale.keycloakSetup.image" -}}
+{{- with .Values.keycloak.image -}}
+image: "{{ .repository }}{{ if .digest }}@{{ .digest }}{{ else }}:{{ .tag }}{{ end }}"
+imagePullPolicy: {{ .pullPolicy }}
+{{- end -}}
+{{- end -}}
+
+{{- /* What files/keycloak-common.sh reads: Keycloak, and the setup client. */ -}}
+{{- define "otterscale.keycloakSetup.clientEnv" -}}
+- name: KEYCLOAK_URL
+  value: {{ printf "http://%s-http:%v%s" (include "otterscale.keycloak.fullname" .) .Values.keycloak.service.httpPort (include "otterscale.keycloak.relativePath" .) | quote }}
+- name: KEYCLOAK_REALM
+  value: {{ (include "otterscale.keycloakSetup.realm" . | fromJson).realm | quote }}
+- name: KEYCLOAK_SETUP_CLIENT
+  value: {{ include "otterscale.keycloakSetup.clientId" . | quote }}
+# kcadm.sh reads the client secret from KC_CLI_CLIENT_SECRET, so it is never an
+# argument that the pod's process list shows.
+- name: KC_CLI_CLIENT_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "otterscale.keycloakSetup.clientSecretName" . }}
+      key: {{ include "otterscale.keycloak.clientSecretKey" . }}
 {{- end -}}
 
 {{- /*
