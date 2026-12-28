@@ -557,6 +557,35 @@ def check_script_fails_with_the_reason_last():
     assert status == 1 and changes == [] and log[-1].startswith("FAILED: ") and "Assign role" in log[-1], log
 
 
+def check_script_says_what_keycloak_answered():
+    log_command = keycloak_setup_env(DOCS)["KEYCLOAK_LOG_COMMAND"]["value"]
+    labels = find(DOCS, "StatefulSet", f"{RELEASE}-keycloak")["spec"]["template"]["metadata"]["labels"]
+    assert f"-n {NS} " in log_command, log_command
+    for label in ("app.kubernetes.io/name", "app.kubernetes.io/instance"):
+        assert f"{label}={labels[label]}" in log_command, (log_command, labels)
+    realm = realm_state(DOCS, RELEASE)
+    for answer in (500, 302):
+        status, log, _, _ = keycloak_setup_run(realm, answer)
+        assert status == 1 and f"HTTP {answer}, not 200" in log[-1] and log_command in log[-1], log
+        assert "no answer" not in log[-1], log
+    with http_answers(200) as url:
+        pass
+    status, log, _, _ = keycloak_setup_run(realm, KEYCLOAK_URL=url)
+    assert status == 1 and "no answer from" in log[-1] and "Connection refused" in log[-1], log
+    status, log, _, _ = keycloak_setup_run(realm, 200, 503, KC_CLI_CLIENT_SECRET="other", KC_CLI_PASSWORD="other")
+    assert status == 1 and "HTTP 503, not 200" in log[-1], log
+    assert not [line for line in log if "by hand, as" in line], log
+
+
+def check_script_leaves_a_mapper_of_another_type():
+    realm = json.loads(json.dumps(REALM))
+    realm[f"clients/id-{HARBOR}/protocol-mappers/models"].append(
+        {"id": "id-groups-mapper", "name": "groups-mapper", "protocolMapper": "oidc-hardcoded-claim-mapper"})
+    status, log, changes, _ = keycloak_setup_run(realm)
+    assert status == 0 and changes == [], (log, changes)
+    assert "left mapper groups-mapper alone" in log[-2] and "oidc-hardcoded-claim-mapper" in log[-2], log
+
+
 def check_script_ends_by_itself_when_keycloak_hangs():
     start = time.monotonic()
     status, log, _, _ = keycloak_setup_run(
@@ -569,7 +598,7 @@ def check_script_ends_by_itself_when_keycloak_hangs():
 def check_script_prints_the_manual_steps_when_nobody_can_log_in():
     status, log, changes, _ = keycloak_setup_run(
         keycloak_setup_older_realm(), KC_CLI_PASSWORD="changed since the install")
-    assert status == 1 and changes == [] and log[-1].startswith("FAILED: "), log
+    assert status == 1 and changes == [] and "admin of the master realm cannot log in" in log[-1], log
     assert "\n".join(log[:-1]).strip().endswith(keycloak_setup_readme_steps().strip()), log
 
 
@@ -591,5 +620,6 @@ if __name__ == "__main__":
          check_job_names_what_the_steps_placeholders_stand_for, check_readme_steps_make_the_client_the_chart_expects,
          check_script_sets_up_a_new_realm_once, check_script_brings_an_older_realm_to_the_same_settings,
          check_script_puts_changed_admin_permissions_back, check_script_repairs_its_client_as_the_admin,
-         check_script_fails_with_the_reason_last, check_script_ends_by_itself_when_keycloak_hangs,
+         check_script_fails_with_the_reason_last, check_script_says_what_keycloak_answered,
+         check_script_leaves_a_mapper_of_another_type, check_script_ends_by_itself_when_keycloak_hangs,
          check_script_prints_the_manual_steps_when_nobody_can_log_in])

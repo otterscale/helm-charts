@@ -18,26 +18,35 @@ admin_kcadm_bare() { timed_kcadm "$@" --config "$ADMIN_KCADM_CONFIG"; }
 # shellcheck disable=SC2317,SC2329 # called through must and id_of
 admin_kcadm() { admin_kcadm_bare "$@" -r "$KEYCLOAK_REALM"; }
 
-# By bash's /dev/tcp, since the image has no curl.
-http_status() {
-	local rest=${1#http://} hostport path host port
+# By bash's /dev/tcp, since the image has no curl. Prints why when it fails.
+keycloak_answers() {
+	local url=$KEYCLOAK_URL/realms/master rest hostport path host port got
+	rest=${url#http://}
 	hostport=${rest%%/*}
 	path=/${rest#*/}
 	host=${hostport%:*}
 	port=${hostport##*:}
 	[[ $port == "$hostport" ]] && port=80
 	# shellcheck disable=SC2016 # expanded by the inner bash
-	timeout "$HTTP_TIMEOUT_SECONDS" bash -c '
+	got=$(timeout "$HTTP_TIMEOUT_SECONDS" bash -c '
 		exec 3<>"/dev/tcp/$0/$1" || exit 1
 		printf "GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n" "$2" "$0" >&3
-		read -r _ status _ <&3 && printf "%s" "$status"' "$host" "$port" "$path" 2>/dev/null
+		read -r _ status _ <&3 && printf "HTTP %s" "$status"' "$host" "$port" "$path" 2>&1)
+	got=${got%%$'\n'*}
+	case $got in
+	"HTTP 200") return ;;
+	"HTTP "*) printf "%s, not 200, from %s; Keycloak's log has the reason: %s" "$got" "$url" "$KEYCLOAK_LOG_COMMAND" ;;
+	*) printf 'no answer from %s (%s)' "$url" "${got:-it sent nothing within ${HTTP_TIMEOUT_SECONDS}s, or hung up}" ;;
+	esac
+	return 1
 }
 
 wait_for_keycloak() {
+	local answer
 	log "waiting for Keycloak at $KEYCLOAK_URL"
-	until [[ $(http_status "$KEYCLOAK_URL/realms/master") == 200 ]]; do
+	until answer=$(keycloak_answers); do
 		if ((SECONDS >= $1)); then
-			fail "wait for Keycloak" "no answer from $KEYCLOAK_URL within ${KEYCLOAK_WAIT_SECONDS}s (keycloakSetup.waitSeconds)"
+			fail "wait for Keycloak" "not ready within ${KEYCLOAK_WAIT_SECONDS}s (keycloakSetup.waitSeconds): $answer"
 		fi
 		sleep 5
 	done
@@ -148,7 +157,7 @@ repair_client() {
 }
 
 login() {
-	local why admin
+	local why admin answer
 	if why=$(client_ready); then
 		log "logged in as client $KEYCLOAK_SETUP_CLIENT"
 		return
@@ -160,11 +169,9 @@ login() {
 	0) ;;
 	124) fail "log in to Keycloak" "${admin##*$'\n'}" ;;
 	*)
-		if [[ $(http_status "$KEYCLOAK_URL/realms/master") != 200 ]]; then
-			fail "log in to Keycloak" "Keycloak stopped answering at $KEYCLOAK_URL (${admin##*$'\n'})"
-		fi
+		answer=$(keycloak_answers) || fail "log in to Keycloak" "${admin##*$'\n'}, and then $answer"
 		: >"$NO_LOGIN_FILE"
-		fail "log in to Keycloak" "neither client $KEYCLOAK_SETUP_CLIENT ($why; secret from Secret $KEYCLOAK_SETUP_CLIENT_SECRET_NAME) nor $KEYCLOAK_ADMIN_USER of the master realm (${admin##*$'\n'}; password from Secret $KEYCLOAK_ADMIN_SECRET) can log in"
+		fail "log in to Keycloak" "client $KEYCLOAK_SETUP_CLIENT is not ready ($why; secret from Secret $KEYCLOAK_SETUP_CLIENT_SECRET_NAME), and $KEYCLOAK_ADMIN_USER of the master realm cannot log in to repair it (${admin##*$'\n'}; password from Secret $KEYCLOAK_ADMIN_SECRET)"
 		;;
 	esac
 	repair_client
@@ -227,13 +234,20 @@ ensure_mapper() {
 }
 
 ensure_no_mapper() {
-	local client=$1 name=$2 type=$3 cid mappers row mapper_id=''
+	local client=$1 name=$2 type=$3 cid mappers row mapper_id='' other=''
 	cid=$(client_uuid "$client") || exit 1
 	mappers=$(must "read the mappers of client $client" realm_kcadm get "clients/$cid/protocol-mappers/models" \
 		--fields id,name,protocolMapper --format csv --noquotes) || exit 1
 	while IFS= read -r row; do
-		[[ ${row#*,} == "$name,$type" ]] && mapper_id=${row%%,*}
+		case ${row#*,} in
+		"$name,$type") mapper_id=${row%%,*} ;;
+		"$name,"*) other=${row##*,} ;;
+		esac
 	done <<<"$mappers"
+	if [[ -n $other ]]; then
+		log "client $client: left mapper $name alone, since this job removes only a $type one, and it is a $other one"
+		return
+	fi
 	if [[ -z $mapper_id ]]; then
 		log "client $client: already has no mapper $name"
 		return

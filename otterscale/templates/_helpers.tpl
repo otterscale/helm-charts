@@ -256,6 +256,8 @@ imagePullPolicy: {{ .pullPolicy }}
 {{- define "otterscale.keycloakSetup.clientEnv" -}}
 - name: KEYCLOAK_URL
   value: {{ printf "http://%s-http:%v%s" (include "otterscale.keycloak.fullname" .) .Values.keycloak.service.httpPort (include "otterscale.keycloak.relativePath" .) | quote }}
+- name: KEYCLOAK_LOG_COMMAND
+  value: {{ printf "kubectl -n %s logs -l app.kubernetes.io/name=keycloak,app.kubernetes.io/instance=%s -c keycloak --tail=-1" .Release.Namespace .Release.Name | quote }}
 - name: KEYCLOAK_REALM
   value: {{ (include "otterscale.keycloakSetup.realm" . | fromJson).realm | quote }}
 - name: KEYCLOAK_SETUP_CLIENT

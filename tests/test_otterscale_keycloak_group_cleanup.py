@@ -51,7 +51,8 @@ def check_uses_the_setup_jobs_image_and_client_but_not_the_admin():
         assert pod[field] == setup[field], (field, pod[field], setup[field])
     env = {e["name"]: e for e in ours["env"]}
     assert env.pop("KEYCLOAK_DEADLINE_SECONDS")["value"] == str(deadline), deadline
-    assert sorted(env) == ["KC_CLI_CLIENT_SECRET", "KEYCLOAK_REALM", "KEYCLOAK_SETUP_CLIENT", "KEYCLOAK_URL"], env
+    assert sorted(env) == ["KC_CLI_CLIENT_SECRET", "KEYCLOAK_LOG_COMMAND", "KEYCLOAK_REALM", "KEYCLOAK_SETUP_CLIENT",
+                           "KEYCLOAK_URL"], env
     for e in env.values():
         assert e in theirs["env"], e
 
