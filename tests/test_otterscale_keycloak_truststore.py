@@ -4,7 +4,7 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from render import (  # noqa: E402
-    container, find, render, render_otterscale, run,
+    container, find, render, render_otterscale, run, template,
     OTTERSCALE_CHART as CHART, OTTERSCALE_NAMESPACE as NS, OTTERSCALE_RELEASE as RELEASE,
     OTTERSCALE_REQUIRED as REQUIRED,
 )
@@ -33,5 +33,16 @@ def check_chart_does_not_make_the_secret():
     assert f"{RELEASE}-keycloak-truststore" not in names, names
 
 
+def check_values_that_drop_the_truststore_are_refused():
+    r = template(RELEASE, CHART, NS, *REQUIRED, "--set-string", "keycloak.extraVolumeMounts=- name: theme")
+    assert r.returncode != 0 and "/opt/keycloak/conf/truststores" in r.stderr, r.stderr[:300]
+    r = template(RELEASE, CHART, NS, *REQUIRED, "--set-string", "keycloak.extraVolumeMounts=", "--set", "keycloak.enabled=false")
+    assert "/opt/keycloak/conf/truststores" not in r.stderr, "a Keycloak outside the chart needs no mount of it"
+
+
 if __name__ == "__main__":
-    run([check_truststore_secret_is_optional, check_chart_does_not_make_the_secret])
+    run([
+        check_truststore_secret_is_optional,
+        check_chart_does_not_make_the_secret,
+        check_values_that_drop_the_truststore_are_refused,
+    ])

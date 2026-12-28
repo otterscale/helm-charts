@@ -65,6 +65,10 @@
   {{- fail "trustedCA.key must be set: it is the key inside the Secret holding the CA certificate" }}
 {{- end }}
 
+{{- if and .Values.keycloak.enabled (not (contains "/opt/keycloak/conf/truststores" .Values.keycloak.extraVolumeMounts)) }}
+  {{- fail "keycloak.extraVolumeMounts must mount /opt/keycloak/conf/truststores: without it Keycloak never reads the CA of a customer's AD or LDAP server, and its users cannot log in. Values that set keycloak.extraVolumeMounts and keycloak.extraVolumes replace this chart's lists: add the truststore entry of both, from the chart's values.yaml" }}
+{{- end }}
+
 {{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled }}
   {{- $wait := toString .Values.keycloakSetup.waitSeconds }}
   {{- if not (regexMatch "^[1-9][0-9]*$" $wait) }}

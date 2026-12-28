@@ -42,6 +42,8 @@ If Keycloak does not come back, `kubectl -n <namespace> logs <release>-keycloak-
 
 An installation that has the CA in values of its own, such as `keycloak.extraVolumes`, needs the Secret before an upgrade that brings other values. Otherwise the users of the directory cannot log in after it.
 
+Values that set `keycloak.extraVolumeMounts` or `keycloak.extraVolumes` replace the chart's lists, and with them the mount of this Secret. Copy the `truststore` entry of both lists from the chart's `values.yaml` into them. The chart refuses to render without the mount.
+
 ## Keycloak setup job
 
 Keycloak imports `files/keycloak-realm.json` only when the realm does not exist yet, so a realm created by an earlier version of this chart does not get later changes to that file. With `keycloak.enabled`, a Job (`<release>-keycloak-setup`) runs after every install and upgrade and brings the realm to the settings below. All but the last are those `files/keycloak-realm.json` gives a new realm. The last, the admin permissions, is only in `templates/keycloak-setup-job.yaml`, so a new realm gets it from the Job too:
