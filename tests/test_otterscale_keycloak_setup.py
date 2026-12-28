@@ -70,12 +70,18 @@ def check_no_job_without_keycloak():
     assert keycloak_setup_absent(render_otterscale("--set", "keycloak.enabled=false"))
 
 
+# The mapper of an earlier chart that writes Keycloak group names to Harbor's
+# tokens: the last setting of a plan with Harbor, since the Harbor an upgrade
+# replaces still reads it.
+KEYCLOAK_SETUP_NO_GROUPS_MAPPER = ("no-mapper", HARBOR, "groups-mapper", "oidc-group-membership-mapper")
+
+
 def keycloak_setup_admin_permissions(dashboard):
     """The plan's settings that let the dashboard's service account see the
     dashboard client, and platform admins manage it and the groups, and no
-    more: the last settings of every plan, in this order. A role of
-    realm-management must be given before the switch, a policy after it, and
-    whatever refers to a policy after that policy."""
+    more, in this order. A role of realm-management must be given before the
+    switch, a policy after it, and whatever refers to a policy after that
+    policy."""
     return [
         ("service-account-roles", dashboard, KEYCLOAK_SETUP_REALM_MANAGEMENT, "query-clients", "view-users"),
         ("admin-permissions",),
@@ -96,9 +102,9 @@ def check_plan_is_the_realm_settings():
     # The same settings a new realm gets, taken from the realm the chart seeds.
     d = render_otterscale()
     plan = keycloak_setup_plan(d)
-    admin_permissions = keycloak_setup_admin_permissions(DASHBOARD)
-    assert plan[-len(admin_permissions):] == admin_permissions, plan
-    plan = plan[:-len(admin_permissions)]
+    last = [*keycloak_setup_admin_permissions(DASHBOARD), KEYCLOAK_SETUP_NO_GROUPS_MAPPER]
+    assert plan[-len(last):] == last, plan
+    plan = plan[:-len(last)]
     assert [s[:3] for s in plan] == [
         ("mapper", DASHBOARD, "roles-mapper"),
         ("mapper", DASHBOARD, "harbor-roles-mapper"),
@@ -120,9 +126,9 @@ def check_plan_follows_the_dashboard_client():
     # API scope and the admin permissions all name it, so none may keep the
     # default ID.
     plan = keycloak_setup_plan(render_otterscale("--set", "keycloakRealm.clients.dashboard.id=hub"))
-    admin_permissions = keycloak_setup_admin_permissions("hub")
-    assert plan[-len(admin_permissions):] == admin_permissions, plan
-    plan = plan[:-len(admin_permissions)]
+    last = [*keycloak_setup_admin_permissions("hub"), KEYCLOAK_SETUP_NO_GROUPS_MAPPER]
+    assert plan[-len(last):] == last, plan
+    plan = plan[:-len(last)]
     assert [s[:3] for s in plan] == [
         ("mapper", "hub", "roles-mapper"),
         ("mapper", "hub", "harbor-roles-mapper"),
@@ -145,9 +151,9 @@ def check_plan_follows_the_admin_group():
 
 def check_plan_without_harbor_has_no_harbor_settings():
     plan = keycloak_setup_plan(render_otterscale("--set", "harbor.enabled=false"))
-    admin_permissions = keycloak_setup_admin_permissions(DASHBOARD)
-    assert plan[-len(admin_permissions):] == admin_permissions, plan
-    assert [s[:3] for s in plan[:-len(admin_permissions)]] == [
+    last = keycloak_setup_admin_permissions(DASHBOARD)
+    assert plan[-len(last):] == last, plan
+    assert [s[:3] for s in plan[:-len(last)]] == [
         ("mapper", DASHBOARD, "roles-mapper"),
         ("admin-api-scope", DASHBOARD),
         ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),

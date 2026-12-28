@@ -32,6 +32,7 @@
 #   admin-permissions
 #   policy <type> <name> <key=value>...
 #   permission <type> <name> <key=value>...
+#   no-mapper <clientId> <name> <protocolMapper>
 # policy and permission need admin-permissions before them, and
 # service-account-roles goes before it: see ensure_service_account_roles. See
 # ensure_authz for their keys.
@@ -311,6 +312,26 @@ ensure_mapper() {
 	log "client $client: updated mapper $name"
 }
 
+# ensure_no_mapper CLIENT_ID NAME PROTOCOL_MAPPER: the client has no mapper of
+# that name and type. One of that name and another type is not the chart's, and
+# stays.
+ensure_no_mapper() {
+	local client=$1 name=$2 type=$3 cid mappers row mapper_id=''
+	cid=$(client_uuid "$client") || exit 1
+	mappers=$(must "read the mappers of client $client" realm_kcadm get "clients/$cid/protocol-mappers/models" \
+		--fields id,name,protocolMapper --format csv --noquotes) || exit 1
+	while IFS= read -r row; do
+		[[ ${row#*,} == "$name,$type" ]] && mapper_id=${row%%,*}
+	done <<<"$mappers"
+	if [[ -z $mapper_id ]]; then
+		log "client $client: already has no mapper $name"
+		return
+	fi
+	must "remove mapper $name from client $client" realm_kcadm delete \
+		"clients/$cid/protocol-mappers/models/$mapper_id" >/dev/null || exit 1
+	log "client $client: removed mapper $name"
+}
+
 # ensure_group_role GROUP CLIENT_ID ROLE: the top-level group exists and holds
 # the client role, which exists.
 ensure_group_role() {
@@ -489,6 +510,7 @@ configure() {
 	while IFS=$'\t' read -r -a fields; do
 		case ${fields[0]-} in
 		mapper) ensure_mapper "${fields[@]:1}" ;;
+		no-mapper) ensure_no_mapper "${fields[@]:1}" ;;
 		group-role) ensure_group_role "${fields[@]:1}" ;;
 		admin-api-scope) ensure_admin_api_scope "${fields[@]:1}" ;;
 		service-account-roles) ensure_service_account_roles "${fields[@]:1}" ;;

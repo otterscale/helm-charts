@@ -83,13 +83,17 @@ def check_harbor_roles_claim():
             assert keycloak_roles_flags(m) == flags, (extra, client_id, m)
 
 
-def check_dashboard_token_has_no_keycloak_groups():
-    # The server turns a token's groups into cluster groups: a Keycloak group
-    # named "admin" would become a platform admin.
-    client = keycloak_client(keycloak_roles_realm(render_otterscale()), DASHBOARD)
-    kinds = [m["protocolMapper"] for m in client["protocolMappers"]]
-    assert "oidc-group-membership-mapper" not in kinds, kinds
-    assert not keycloak_roles_mappers(client, "groups"), client["protocolMappers"]
+def check_tokens_have_no_keycloak_groups():
+    # A server that turns a token's groups into cluster groups, as v1.6.1 does,
+    # would take a Keycloak group named "admin" as a platform admin. It also
+    # takes a token of the Harbor client whose user has a role of the dashboard
+    # client: Keycloak then puts the dashboard client in the token's audience.
+    realm = keycloak_roles_realm(render_otterscale())
+    for client_id in (DASHBOARD, HARBOR):
+        client = keycloak_client(realm, client_id)
+        kinds = [m["protocolMapper"] for m in client["protocolMappers"]]
+        assert "oidc-group-membership-mapper" not in kinds, (client_id, kinds)
+        assert not keycloak_roles_mappers(client, "groups"), (client_id, client["protocolMappers"])
 
 
 def check_harbor_admin_client_role():
@@ -173,5 +177,5 @@ def check_without_harbor():
 
 if __name__ == "__main__":
     run([check_roles_claim_takes_dashboard_roles_only, check_harbor_roles_claim,
-         check_dashboard_token_has_no_keycloak_groups, check_harbor_admin_client_role, check_admin_group_is_not_admin,
+         check_tokens_have_no_keycloak_groups, check_harbor_admin_client_role, check_admin_group_is_not_admin,
          check_harbor_reads_harbor_roles, check_harbor_core_restarts_on_every_render, check_without_harbor])

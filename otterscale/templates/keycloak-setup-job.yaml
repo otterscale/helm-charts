@@ -8,8 +8,9 @@ scope on each client that has it among its default scopes (the dashboard's,
 which Keycloak 26.8.2 gives to its own admin clients only), and the roles of
 each service account but the Job's own, which it checks as it logs in. What the
 realm leaves out, such as Harbor's mappers without Harbor, the Job leaves out
-too. The admin permissions are here only: they refer to a client by the id
-Keycloak gives it, which files/keycloak-realm.json cannot know.
+too. Two things are here only: the admin permissions, which refer to a client
+by the id Keycloak gives it, so files/keycloak-realm.json cannot have them, and
+the mapper an earlier chart gave the Harbor client, for the Job to remove.
 */ -}}
 {{- $realm := include "otterscale.keycloak.realm" . | fromJson }}
 {{- /* fromJson reports a failure as a map with only an Error key; left alone,
@@ -91,6 +92,13 @@ data:
       (list "permission" "scope" "otterscale-groups-manage" "resourceType=Groups" "resources=Groups" "scopes=manage,view" "policies=otterscale-platform-admin")
     }}
     {{ join "\t" $setting }}
+    {{- end }}
+    {{- /* An earlier chart gave Harbor's tokens the groups claim, which Harbor
+    no longer reads, and in which server v1.6.1 takes a group named "admin" as
+    a platform admin. Last, since the Harbor an upgrade replaces still reads
+    it. */}}
+    {{- if .Values.harbor.enabled }}
+    {{ join "\t" (list "no-mapper" .Values.keycloakRealm.clients.harbor.id "groups-mapper" "oidc-group-membership-mapper") }}
     {{- end }}
 ---
 apiVersion: batch/v1
