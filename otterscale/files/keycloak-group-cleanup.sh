@@ -31,17 +31,23 @@ found=0
 compared=0
 unidentified=0
 checking=''
+late_sync=''
 failed=0
 
-# The mapper first. Without its group, it would sync into the top level, where
-# the real groups are.
-remove_check() {
-	local ids id path
+remove_check_mapper() {
+	local ids id
 	ids=$(must "find group mapper $CHECK" realm_kcadm get components -q "name=$CHECK" \
 		--fields id --format csv --noquotes) || exit 1
 	for id in $ids; do
 		must "remove group mapper $CHECK" realm_kcadm delete "components/$id" >/dev/null || exit 1
 	done
+}
+
+# The mapper first. Without its group, it would sync into the top level, where
+# the real groups are.
+remove_check() {
+	local ids id path
+	remove_check_mapper
 	ids=$(must "find group /$CHECK" realm_kcadm get groups -q exact=true -q "search=$CHECK" \
 		--fields id,path --format csv --noquotes) || exit 1
 	while IFS=, read -r id path; do
@@ -90,7 +96,10 @@ see_groups() {
 	result=$(END=$((END - SPARE_SECONDS)) KCADM_TIMEOUT_SECONDS=$KEYCLOAK_DEADLINE_SECONDS realm_kcadm create \
 		"user-storage/$directory/mappers/$check/sync?direction=fedToKeycloak" -o --fields added,failed 2>&1)
 	status=$?
-	((status != 124)) || fail "sync the groups of directory $name" "$result"
+	if ((status == 124)); then
+		late_sync=1
+		fail "sync the groups of directory $name" "$result"
+	fi
 	if ! [[ ${result//[[:space:]]/} =~ ^\{\"added\":([0-9]+),\"failed\":([0-9]+)\}$ ]]; then
 		log "directory $name did not sync: $result"
 		return 1
@@ -214,11 +223,15 @@ report_unwatched() {
 }
 
 finish() {
-	local status=$?
+	local status=$? remove=remove_check
 	# Not where the command that ended the run sent its output.
 	exec >&3
 	((status == 0)) || log "FAILED: $(<"$ERROR_FILE")"
-	if [[ -n $checking ]] && ! (remove_check); then
+	if [[ -n $late_sync ]]; then
+		remove=remove_check_mapper
+		log "left group /$CHECK for the next run to remove: Keycloak may still be syncing, and without this group it would sync into the top level"
+	fi
+	if [[ -n $checking ]] && ! ("$remove"); then
 		log "$CHECK may still be in Keycloak, and the next run removes it: $(<"$ERROR_FILE")"
 		status=1
 	fi

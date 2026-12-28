@@ -139,12 +139,12 @@ def realm(servers, groups):
     return state
 
 
-def run_cleanup(state, status=0, **env):
+def run_cleanup(state, status=0, leaves=(), **env):
     mapper = CHECK in [c["name"] for c in state["components"]]
     got, log, changes, state = run_script(DOCS, cleanup_pod(DOCS), "keycloak-group-cleanup", state, **env)
     assert got == status, (got, log)
-    left = [i for i in state["components"] + state["groups"] if i["name"] == CHECK]
-    assert not left, (left, log)
+    left = [kind for kind in ("components", "groups") if CHECK in [i["name"] for i in state[kind]]]
+    assert left == list(leaves), (left, log)
     ours = [c for c in changes if CHECK in c]
     for change in ours:
         if "components" in change:
@@ -280,12 +280,13 @@ def check_fails_while_its_mapper_is_still_there():
 
 def check_ends_by_itself_when_a_sync_hangs():
     start = time.monotonic()
-    changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), status=1,
+    changes, log = cleanup({"ad": server("here")}, group("gone", day(30)), status=1, leaves=["groups"],
                            HANG="create user-storage", KEYCLOAK_DEADLINE_SECONDS="665")
     assert time.monotonic() - start < HANG_SECONDS, "the script waited for kcadm.sh"
     assert changes == [] and (
         'FAILED: step "sync the groups of directory ad" failed: the job\'s own time ran out: it has 5s ' in log), (
         changes, log)
+    assert f"left group /{CHECK} for the next run to remove" in log, log
 
 
 def check_failures_are_in_the_log():
