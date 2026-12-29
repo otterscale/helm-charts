@@ -107,12 +107,6 @@ app.kubernetes.io/component: frontend
 {{- end -}}
 {{- end -}}
 
-{{- /*
-Harbor reads its groups only from a top-level claim.
-*/ -}}
-{{- define "otterscale.harbor.rolesClaim" -}}
-harbor_roles
-{{- end -}}
 
 {{- define "otterscale.harbor.sectionName" -}}
 https-harbor
@@ -192,6 +186,14 @@ fromJson reports JSON that does not parse as a map with only an Error key.
   {{- fail "files/keycloak-realm.json has no \"realm\": the Keycloak setup job needs the name of the realm it works on" -}}
 {{- end -}}
 {{- toJson $realm -}}
+{{- end -}}
+
+{{- /*
+Harbor reads its groups only from a top-level claim. It reads this one before
+the setup job ran, or when it failed, so Harbor admins keep their role.
+*/ -}}
+{{- define "otterscale.keycloak.groupsClaim" -}}
+groups
 {{- end -}}
 
 {{- define "otterscale.keycloak.envConfigMapName" -}}

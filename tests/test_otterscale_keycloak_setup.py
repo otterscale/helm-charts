@@ -74,15 +74,15 @@ def check_plan_is_the_realm_settings():
     plan = keycloak_setup_plan(d)
     assert plan.pop() == KEYCLOAK_SETUP_NO_GROUPS_MAPPER, plan
     assert [s[:3] for s in plan] == [
+        ("group-role", "harbor_admin", DASHBOARD),
         ("mapper", DASHBOARD, "roles-mapper"),
         ("mapper", DASHBOARD, "harbor-roles-mapper"),
         ("mapper", HARBOR, "harbor-roles-mapper"),
-        ("group-role", "harbor_admin", DASHBOARD),
         ("admin-api-scope", DASHBOARD),
         ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
     ], plan
-    assert plan[3] == ("group-role", "harbor_admin", DASHBOARD, "harbor_admin"), plan[3]
-    for setting in plan[:3]:
+    assert plan[0] == ("group-role", "harbor_admin", DASHBOARD, "harbor_admin"), plan[0]
+    for setting in plan[1:4]:
         mapper = keycloak_setup_realm_mapper(d, setting[1], setting[2])
         assert setting[3:5] == ("openid-connect", "oidc-usermodel-client-role-mapper"), setting
         assert setting[5] == mapper["config"], (setting, mapper)
@@ -93,15 +93,15 @@ def check_plan_follows_the_dashboard_client():
     plan = keycloak_setup_plan(render_otterscale("--set", "keycloakRealm.clients.dashboard.id=hub"))
     assert plan.pop() == KEYCLOAK_SETUP_NO_GROUPS_MAPPER, plan
     assert [s[:3] for s in plan] == [
+        ("group-role", "harbor_admin", "hub"),
         ("mapper", "hub", "roles-mapper"),
         ("mapper", "hub", "harbor-roles-mapper"),
         ("mapper", HARBOR, "harbor-roles-mapper"),
-        ("group-role", "harbor_admin", "hub"),
         ("admin-api-scope", "hub"),
         ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
     ], plan
-    assert plan[0][5]["claim.name"] == "resource_access.hub.roles", plan[0]
-    for setting in plan[:3]:
+    assert plan[1][5]["claim.name"] == "resource_access.hub.roles", plan[1]
+    for setting in plan[1:4]:
         assert setting[5]["usermodel.clientRoleMapping.clientId"] == "hub", setting
     assert DASHBOARD not in json.dumps(plan), plan
 
@@ -427,10 +427,10 @@ def check_script_sets_up_a_new_realm_once():
     # change to this list.
     assert status == 0 and log[1:] == [
         "logged in as client otterscale-keycloak-setup",
+        "group /harbor_admin: already holds role harbor_admin of client otterscale-dashboard",
         "client otterscale-dashboard: mapper roles-mapper is already set",
         "client otterscale-dashboard: mapper harbor-roles-mapper is already set",
         "client otterscale-harbor: mapper harbor-roles-mapper is already set",
-        "group /harbor_admin: already holds role harbor_admin of client otterscale-dashboard",
         "client otterscale-dashboard: already has default client scope kc-admin-api",
         "client otterscale-keycloak-setup: already has default client scope kc-admin-api",
         "client otterscale-harbor: already has no mapper groups-mapper",
@@ -460,11 +460,11 @@ def check_script_brings_an_older_realm_to_the_same_settings():
         f"update {setup}",
         f"add-roles --uid id-service-account-{KEYCLOAK_SETUP_CLIENT} {client} "
         + " --rolename ".join(KEYCLOAK_SETUP_CLIENT_ROLES),
+        f"create {dashboard}/roles",
+        f"add-roles --gid id-harbor_admin --cclientid {DASHBOARD} --rolename harbor_admin",
         f"update {dashboard}/protocol-mappers/models/id-roles-mapper",
         f"create {dashboard}/protocol-mappers/models",
         f"create {harbor}/protocol-mappers/models",
-        f"create {dashboard}/roles",
-        f"add-roles --gid id-harbor_admin --cclientid {DASHBOARD} --rolename harbor_admin",
         f"delete {dashboard}/optional-client-scopes/id-{KEYCLOAK_SETUP_ADMIN_API_SCOPE}",
         f"update {dashboard}/default-client-scopes/id-{KEYCLOAK_SETUP_ADMIN_API_SCOPE}",
         f"delete {harbor}/protocol-mappers/models/id-groups-mapper",

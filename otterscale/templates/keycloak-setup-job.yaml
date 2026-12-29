@@ -26,6 +26,15 @@ data:
   manual-steps.md: |
     {{- include "otterscale.keycloakSetup.manualSteps" . | nindent 4 }}
   plan.tsv: |
+    {{- /* In this order, Harbor's admins hold their role wherever the job
+    stops: they get it from the role before the group's name goes. */}}
+    {{- range $group := $realm.groups | default list }}
+    {{- range $client, $roles := $group.clientRoles }}
+    {{- range $role := $roles }}
+    {{ join "\t" (list "group-role" $group.name $client $role) }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
     {{- range $client := $realm.clients }}
     {{- range $m := $client.protocolMappers }}
     {{- if eq $m.protocolMapper "oidc-usermodel-client-role-mapper" }}
@@ -34,13 +43,6 @@ data:
     {{- $fields = append $fields (printf "%s=%s" $k $v) }}
     {{- end }}
     {{ join "\t" $fields }}
-    {{- end }}
-    {{- end }}
-    {{- end }}
-    {{- range $group := $realm.groups | default list }}
-    {{- range $client, $roles := $group.clientRoles }}
-    {{- range $role := $roles }}
-    {{ join "\t" (list "group-role" $group.name $client $role) }}
     {{- end }}
     {{- end }}
     {{- end }}

@@ -105,11 +105,11 @@
           "config": {
             "introspection.token.claim": "true",
             "multivalued": "true",
-            "userinfo.token.claim": "false",
+            "userinfo.token.claim": "true",
             "id.token.claim": "false",
             "lightweight.claim": "false",
             "access.token.claim": "true",
-            "claim.name": "{{ include "otterscale.harbor.rolesClaim" . }}",
+            "claim.name": "{{ include "otterscale.keycloak.groupsClaim" . }}",
             "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
             "jsonType.label": "String"
           }
@@ -153,7 +153,7 @@
             "id.token.claim": "true",
             "lightweight.claim": "false",
             "access.token.claim": "true",
-            "claim.name": "{{ include "otterscale.harbor.rolesClaim" . }}",
+            "claim.name": "{{ include "otterscale.keycloak.groupsClaim" . }}",
             "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
             "jsonType.label": "String"
           }
