@@ -1,4 +1,5 @@
 import base64
+import copy
 import datetime
 import hashlib
 import os
@@ -115,13 +116,19 @@ def group(label, since=None, subgroups=0, name=None, **attributes):
     return {"id": f"id-{label}", "name": name, "path": f"/{name}", "subGroupCount": subgroups, "attributes": attributes}
 
 
-def realm(servers, groups):
+def realm(servers, groups, **config):
+    """The realm with the servers, whose settings are the ones that a run leaves
+    behind and the ones in config."""
+    config = {"bindCredential": ["**********"], "editMode": ["READ_ONLY"],
+              "removeInvalidUsersEnabled": ["false"], **config}
+    config = {k: v for k, v in config.items() if v}
     state = realm_state(DOCS, RELEASE)
     for name, s in servers.items():
         mapper = {"providerType": "org.keycloak.storage.ldap.mappers.LDAPStorageMapper", "parentId": f"id-{name}"}
         state["components"] += [
             {"id": f"id-{name}", "name": name, "providerId": "ldap",
-             "providerType": "org.keycloak.storage.UserStorageProvider", "parentId": "otterscale", "config": {}},
+             "providerType": "org.keycloak.storage.UserStorageProvider", "parentId": "otterscale",
+             "config": dict(config)},
             {"id": f"user-{name}", "name": "email", "providerId": "user-attribute-ldap-mapper", **mapper, "config": {}},
             {"id": f"mapper-{name}", "name": "groups", "providerId": "group-ldap-mapper", **mapper,
              "config": s["config"]}]
@@ -194,10 +201,10 @@ def check_changes_nothing_when_a_server_cannot_be_read():
     for bad in (server("here", answers=False), server("here", failed=1), server(), server("here", added=5)):
         for servers in ({"bad": bad}, {"good": server("here"), "bad": bad}):
             changes, log = cleanup(servers, *gone)
-            assert changes == [] and "changed nothing" in log, (servers, changes, log)
+            assert changes == [] and "changed no group" in log, (servers, changes, log)
     servers = {"good": server("here"), "bad": server("here", named_by="cn", answers=False)}
     changes, log = cleanup(servers, *gone)
-    assert changes == [] and "changed nothing" in log, (changes, log)
+    assert changes == [] and "changed no group" in log, (changes, log)
     servers = {"good": server("here"), "bad": server("gone", attributes='"sAMAccountName"')}
     changes, log = cleanup(servers, *gone, status=1)
     assert changes == [] and 'FAILED: step "read the mappers of directory bad"' in log, (changes, log)
@@ -245,6 +252,40 @@ def check_a_group_of_any_server_is_not_gone():
     changes, log = cleanup(servers, a, b, c, group("new", name=uuid_of("new")))
     assert changes == [*(f"update groups/id-{n} -d attributes.missing-since" for n in "ab"),
                        "delete groups/id-c"], (changes, log)
+
+
+def check_keeps_the_users_that_a_search_cannot_find():
+    # Keycloak deletes them where the setting is on, and where it is not there.
+    off = 'update components/id-{} -s config."removeInvalidUsersEnabled"=["false"]'
+    for value in (["true"], []):
+        for servers in ({"a": server("here"), "b": server("x")},
+                        {"a": server(named_by="cn"), "b": server(answers=False)}):
+            state = realm(servers, [group("here"), group("x")], removeInvalidUsersEnabled=value)
+            state["components"].append({"id": "id-other", "name": "other", "providerId": "kerberos", "parentId": "otterscale",
+                                        "providerType": "org.keycloak.storage.UserStorageProvider", "config": {}})
+            want = copy.deepcopy(state["components"])
+            want[0]["config"]["removeInvalidUsersEnabled"] = want[3]["config"]["removeInvalidUsersEnabled"] = ["false"]
+            status, log, changes, after = run_script(DOCS, cleanup_pod(DOCS), "keycloak-group-cleanup", state)
+            assert status == 0, log
+            changes = [c for c in changes if CHECK not in c]
+            assert changes == [off.format("a"), off.format("b")], (value, changes, log)
+            said = 'turn off "Remove invalid users during searches" of directory "b": '
+            assert said in log and "failed" not in log, (said, log)
+            assert after["components"] == want, (after["components"], want)
+
+
+def check_a_directory_that_refuses_the_setting_is_a_failure():
+    state = realm({"ad": server("here")}, [group("gone", day(30))], removeInvalidUsersEnabled=["true"])
+    changes, log = run_cleanup(state, status=1, REFUSE="update components/")
+    assert changes == ["delete groups/id-gone"] and "FAILED" in log, (changes, log)
+    assert 'failed to turn off "Remove invalid users during searches" of directory "ad"' in log and "403" in log, log
+    # Also when it looks at no group.
+    state = realm({"ad": server("here", named_by="cn")}, [], removeInvalidUsersEnabled=["true"])
+    changes, log = run_cleanup(state, status=1, REFUSE="update components/")
+    assert changes == [] and "FAILED" in log and "done:" not in log, (changes, log)
+    state = realm({"ad": server("here")}, [group("gone", day(30))], removeInvalidUsersEnabled=['"on"'])
+    changes, log = run_cleanup(state, status=1)
+    assert changes == [] and 'FAILED: step "find the directories"' in log, (changes, log)
 
 
 def check_reads_every_group_of_a_large_server():
@@ -324,6 +365,7 @@ if __name__ == "__main__":
          check_changes_nothing_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
          check_logs_the_groups_it_does_not_watch,
          check_does_not_report_the_groups_of_a_mapper_it_does_not_watch, check_a_group_of_any_server_is_not_gone,
+         check_keeps_the_users_that_a_search_cannot_find, check_a_directory_that_refuses_the_setting_is_a_failure,
          check_reads_every_group_of_a_large_server, check_syncs_into_a_group_of_its_own_only,
          check_removes_its_mapper_and_group_however_it_ends, check_fails_while_its_mapper_is_still_there,
          check_ends_by_itself_when_a_sync_hangs, check_failures_are_in_the_log])

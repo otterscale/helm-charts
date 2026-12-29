@@ -33,6 +33,7 @@ declare -a unidentified=()
 compared=0
 checking=''
 late_sync=''
+outcome=''
 failed=0
 
 remove_check_mapper() {
@@ -56,6 +57,23 @@ remove_check() {
 		must "remove group /$CHECK" realm_kcadm delete "groups/$id" >/dev/null || exit 1
 	done <<<"$ids"
 	checking=''
+}
+
+# With Keycloak's default, true, one search that cannot read a person deletes the
+# person's account, and the access given to that account with it.
+keep_directory_users() {
+	local rows row
+	rows=$(must "find the directories" realm_kcadm get components \
+		-q type=org.keycloak.storage.UserStorageProvider \
+		--fields 'id,providerId,config(removeInvalidUsersEnabled),name' --format csv) || exit 1
+	while IFS= read -r row; do
+		[[ $row == *'","ldap",'* ]] || continue
+		[[ $row =~ ^\"([^\"]+)\",\"ldap\",(\"([^\"]*)\")?,(.*)$ ]] ||
+			fail "find the directories" "cannot read this directory: $row"
+		[[ ${BASH_REMATCH[3]} == false ]] ||
+			change "turn off \"Remove invalid users during searches\" of directory ${BASH_REMATCH[4]}: it deletes the account of a user whom one search cannot find" \
+				update "components/${BASH_REMATCH[1]}" -s 'config."removeInvalidUsersEnabled"=["false"]'
+	done <<<"$rows"
 }
 
 find_mappers() {
@@ -253,8 +271,28 @@ finish() {
 	exit "$status"
 }
 
+clean_up_groups() {
+	local entry directory mapper mapped name
+	remove_check
+	find_mappers
+	if ((${#brought[@]} == 0)); then
+		outcome="no directory has a group mapper whose groups it can tell apart"
+		return
+	fi
+	for entry in "${mappers[@]}"; do
+		read -r directory mapper mapped name <<<"$entry"
+		if ! see_groups "$directory" "$mapper" "$mapped" "$name"; then
+			outcome="changed no group, since it cannot tell today which groups are gone"
+			return
+		fi
+	done
+	judge_groups
+	report_unwatched
+	outcome="the directories have ${#seen[@]} groups, compared with $compared groups in Keycloak"
+}
+
 main() {
-	local entry directory mapper mapped name out
+	local out
 	exec 3>&1
 	trap finish EXIT
 	trap 'fail "clean up the groups" "stopped by a signal"' TERM
@@ -263,23 +301,10 @@ main() {
 			log "could not log in. If Keycloak refused client $KEYCLOAK_SETUP_CLIENT, the setup job of the next upgrade repairs it; $README_SECTION"
 		fail "log in as client $KEYCLOAK_SETUP_CLIENT" "$out"
 	}
-	remove_check
-	find_mappers
-	if ((${#brought[@]} == 0)); then
-		log "done: no directory has a group mapper whose groups it can tell apart"
-		return
-	fi
-	for entry in "${mappers[@]}"; do
-		read -r directory mapper mapped name <<<"$entry"
-		if ! see_groups "$directory" "$mapper" "$mapped" "$name"; then
-			log "done: changed nothing, since it cannot tell today which groups are gone"
-			return
-		fi
-	done
-	judge_groups
-	report_unwatched
-	((failed == 0)) || fail "change the groups" "$failed changes failed, see above"
-	log "done: the directories have ${#seen[@]} groups, compared with $compared groups in Keycloak"
+	keep_directory_users
+	clean_up_groups
+	((failed == 0)) || fail "change the directories or their groups" "$failed changes failed, see above"
+	log "done: $outcome"
 }
 
 main
