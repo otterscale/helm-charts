@@ -88,8 +88,9 @@ def check_plan_is_the_realm_settings():
         KEYCLOAK_SETUP_NO_GROUPS_MAPPER[:3],
     ], plan
     assert plan[-1] == KEYCLOAK_SETUP_NO_GROUPS_MAPPER, plan[-1]
-    for setting, older in zip(plan[6:8], ([], ["groups-mapper"])):
-        assert sorted(setting[3:]) == sorted(["group-claim-mapper", "harbor-roles-mapper", *older]), setting
+    for setting, older in zip(plan[6:8], ([], [",".join(KEYCLOAK_SETUP_NO_GROUPS_MAPPER[2:])])):
+        assert sorted(setting[3:]) == sorted([
+            f"group-claim-mapper,{PLUGIN}", "harbor-roles-mapper,oidc-usermodel-client-role-mapper", *older]), setting
     for setting in plan[9:11]:
         assert setting[3:5] == ("openid-connect", PLUGIN), setting
         assert setting[5] == keycloak_setup_realm_mapper(d, setting[1], setting[2])["config"], setting
@@ -141,7 +142,7 @@ def check_plan_without_harbor_has_no_harbor_settings():
         ("plugin", PLUGIN),
         ("mapper", DASHBOARD, "group-claim-mapper"),
     ], plan
-    assert plan[3][3:] == ("group-claim-mapper",), plan[3]
+    assert plan[3][3:] == (f"group-claim-mapper,{PLUGIN}",), plan[3]
 
 
 def check_plan_gives_the_admin_api_scope_where_the_realm_does():
@@ -539,7 +540,8 @@ def check_script_stops_without_the_plugin():
     left = [line.split(":")[1].split(" alone")[0] for line in log if "left mapper" in line]
     assert left == [' left mapper "own groups"'], log
     assert status == 1 and log[-1].startswith(f'FAILED: step "find plugin {PLUGIN} in Keycloak" failed: '), log
-    for word in ("nobody has the access given to a group by its ID", "Harbor admins keep their role", f"{PLUGIN}.jar",
+    for word in ("nobody has the access given to a group by its ID", "With Harbor, its admins keep their role", f"{PLUGIN}.jar",
+                 f"kubectl -n {NS} rollout status statefulset {RELEASE}-keycloak --timeout=1m",
                  "Correct keycloak.extraInitContainers or keycloak.extraVolumeMounts",
                  f"kubectl -n {NS} exec {RELEASE}-keycloak-0 -c keycloak -- ls -l /opt/keycloak/providers",
                  "ghcr.io/otterscale/keycloakify, 1.3.0", keycloak_setup_env(DOCS)["KEYCLOAK_LOG_COMMAND"]["value"]):
@@ -662,10 +664,16 @@ def check_script_says_what_keycloak_answered():
 def check_script_leaves_a_mapper_of_another_type():
     realm = json.loads(json.dumps(REALM))
     realm[f"clients/id-{HARBOR}/protocol-mappers/models"].append(
-        {"id": "id-groups-mapper", "name": "groups-mapper", "protocolMapper": "oidc-hardcoded-claim-mapper"})
+        {"id": "id-groups-mapper", "name": "groups-mapper", "protocolMapper": "oidc-hardcoded-claim-mapper",
+         "config": {"claim.name": "groups"}})
+    names_it = 'left mapper "groups-mapper" alone, which writes claim groups too'
     status, log, changes, _ = keycloak_setup_run(realm)
     assert status == 0 and changes == [], (log, changes)
     assert "left mapper groups-mapper alone" in log[-2] and "oidc-hardcoded-claim-mapper" in log[-2], log
+    assert [line for line in log if names_it in line], log
+    realm["serverinfo"] = [serverinfo(*(t for t in MAPPER_TYPES if t != PLUGIN))]
+    status, log, _, _ = keycloak_setup_run(realm)
+    assert status == 1 and [line for line in log if names_it in line], log
 
     realm = json.loads(json.dumps(REALM))
     mapper = realm[f"clients/id-{HARBOR}/protocol-mappers/models"][0]

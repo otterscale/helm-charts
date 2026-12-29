@@ -234,7 +234,7 @@ require_plugin() {
 			--fields 'protocolMapperTypes(openid-connect(id))' --format csv --noquotes) || exit 1
 		[[ ,$types, == *",$plugin,"* ]] && break
 		((SECONDS < KEYCLOAK_WAIT_SECONDS)) || fail "find plugin $plugin in Keycloak" \
-			"Keycloak runs without it, so nobody has the access given to a group by its ID. Harbor admins keep their role. First see that every Keycloak pod has restarted since the upgrade and is ready. Why one is not may be in: $KEYCLOAK_LOG_COMMAND. Then see if $plugin.jar is among the files of \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE exec $KEYCLOAK_SETUP_KEYCLOAK-0 -c keycloak -- ls -l /opt/keycloak/providers\". An init container copies it there from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later. If it is there, it is not the plugin of that image, and Keycloak's log does not say so. Correct keycloak.extraInitContainers or keycloak.extraVolumeMounts and upgrade again"
+			"Keycloak runs without it, so nobody has the access given to a group by its ID. With Harbor, its admins keep their role. First see that every Keycloak pod is up to date and ready: \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE rollout status statefulset $KEYCLOAK_SETUP_KEYCLOAK --timeout=1m\". Why one is not ready may be in: $KEYCLOAK_LOG_COMMAND. Then see if $plugin.jar is among the files of \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE exec $KEYCLOAK_SETUP_KEYCLOAK-0 -c keycloak -- ls -l /opt/keycloak/providers\". An init container copies it there from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later. If it is there, it is not the plugin of that image, and Keycloak's log does not say so. Correct keycloak.extraInitContainers or keycloak.extraVolumeMounts and upgrade again"
 		[[ -n $waiting ]] || log "Keycloak has no plugin $plugin; looking again until ${KEYCLOAK_WAIT_SECONDS}s have passed (keycloakSetup.waitSeconds), since the upgrade may still be starting the Keycloak that has it"
 		waiting=1
 		sleep 5
@@ -268,39 +268,41 @@ ensure_no_mapper() {
 
 # Of Keycloak's JSON, which has one field on each line: the name of a client
 # scope is two spaces deep, and that of a mapper, also a client's own, is four.
+# The type of a mapper comes before its config.
 writers_of() {
-	local claim=$1 line scope='' mapper=''
+	local claim=$1 line scope='' mapper='' type=''
 	while IFS= read -r line; do
 		line=${line%,}
 		case $line in
 		'  "name" : '*) scope=${line#*: } ;;
 		'    "name" : '*) mapper=${line#*: } ;;
-		"      \"claim.name\" : \"$claim\"") printf '%s\t%s\n' "$mapper" "$scope" ;;
+		'    "protocolMapper" : '*) type=${line#*: } ;;
+		"      \"claim.name\" : \"$claim\"") printf '%s\t%s\t%s\n' "$mapper" "$type" "$scope" ;;
 		esac
 	done
 }
 
 report_other_mappers() {
-	local client=$1 claim=$2 cid own scopes assigned known writers mapper scope
+	local client=$1 claim=$2 cid own scopes assigned known writers mapper type scope
 	shift 2
-	known=$(printf '"%s"\n' "$@")
+	known=$(printf '%s\n' "$@")
 	cid=$(client_uuid "$client") || exit 1
 	own=$(must "read the mappers of client $client" realm_kcadm get "clients/$cid" \
-		--fields 'defaultClientScopes,optionalClientScopes,protocolMappers(name,config(claim.name))') || exit 1
+		--fields 'defaultClientScopes,optionalClientScopes,protocolMappers(name,protocolMapper,config(claim.name))') || exit 1
 	scopes=$(must "read the mappers of the client scopes" realm_kcadm get client-scopes \
-		--fields 'name,protocolMappers(name,config(claim.name))') || exit 1
+		--fields 'name,protocolMappers(name,protocolMapper,config(claim.name))') || exit 1
 	assigned=$(grep -E '^  "(default|optional)ClientScopes" : ' <<<"$own")
 	writers=$(writers_of "$claim" <<<"$own"$'\n'"$scopes")
-	while IFS=$'\t' read -r mapper scope; do
+	while IFS=$'\t' read -r mapper type scope; do
 		if [[ -z $scope ]]; then
 			[[ -n $mapper ]] || continue
-			! grep -qxF "$mapper" <<<"$known" || continue
+			! grep -qxF "${mapper//\"/},${type//\"/}" <<<"$known" || continue
 		else
 			# Every realm has microprofile-jwt from Keycloak.
 			[[ $assigned == *"$scope"* && $scope != '"microprofile-jwt"' ]] || continue
 			mapper+=" of its client scope $scope"
 		fi
-		log "client $client: left mapper $mapper alone, which writes claim $claim too. Remove it if it writes names of groups: while Keycloak runs without the plugin, members of a group that is named like the Harbor admin group become Harbor admins, and members of one that is named like the ID of another group get that group's access"
+		log "client $client: left mapper $mapper alone, which writes claim $claim too. Remove it if it writes names of groups: while Keycloak runs without the plugin, members of a group that is named like the ID of another one get that group's access and, with Harbor, members of a group that is named like the Harbor admin group become Harbor admins"
 	done <<<"$writers"
 }
 

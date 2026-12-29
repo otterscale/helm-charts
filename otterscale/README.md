@@ -101,9 +101,9 @@ The Job stays until the next install or upgrade, and its log (see below) shows w
 
 The type of the mapper `group-claim-mapper` is a plugin, `otterscale-group-claim-mapper.jar`. An init container of Keycloak (`keycloak.extraInitContainers`) copies it from the image `ghcr.io/otterscale/keycloakify`, 1.3.0 or later, to `/opt/keycloak/providers`. The chart refuses to render when values of your own drop the copy or its mount.
 
-The plugin runs after all other mappers and replaces what they wrote to the claim. It does not touch the ID token of the dashboard client, nor the tokens of clients that you add. A server later than v1.6.2 reads no groups from these.
+The plugin runs after all other mappers and replaces what they wrote to the claim. It does not touch the ID token of the dashboard client, nor the tokens of clients that you add. A server up to v1.6.2 takes the names in them as groups, also while the plugin runs. A later one reads no groups from them.
 
-Remove every mapper of your own that writes names of groups to `groups`. While Keycloak runs without the plugin, those names count: members of a group named like the Harbor admin group become Harbor admins, and members of one named like another group's ID get that group's access. The Job leaves such mappers alone and logs their names.
+Remove every mapper of your own that writes names of groups to `groups`. While Keycloak runs without the plugin, those names count in the other tokens too: members of a group named like the Harbor admin group become Harbor admins, and members of one named like another group's ID get that group's access. The Job leaves such mappers alone and logs their names.
 
 Without the plugin, users can log in and Harbor admins keep their role, but nobody has the access given to a group by its ID. The Job then waits for up to `keycloakSetup.waitSeconds`, because an upgrade may still be starting the Keycloak that has the plugin, and fails after that.
 
@@ -178,7 +178,7 @@ The usual reasons:
 - **The client is not ready, and the admin cannot log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in or lacks a role or the client scope, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.
-- **Keycloak runs without the plugin** of [the groups claim](#the-groups-claim). First see that every Keycloak pod has restarted since the upgrade and is ready: while one cannot start, the old ones answer. Then see whether the file is there, with the command in the log. For a file that holds no plugin, Keycloak's own log says nothing.
+- **Keycloak runs without the plugin** of [the groups claim](#the-groups-claim). First see that every Keycloak pod is up to date and ready, with the first command in the log: with several `keycloak.replicas`, the old ones answer while a new one cannot start. Then see whether the file is there, with the last command in the log. For a file that holds no plugin, Keycloak's own log says nothing.
 - **Adding mapper `group-claim-mapper` fails** with `Resource not found for url`, although the client is there: a Keycloak without the plugin answered. That can happen with several `keycloak.replicas`, while they restart one after another. Upgrade again.
 
 After fixing the cause, run the upgrade again.

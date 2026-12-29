@@ -71,8 +71,9 @@ server:
   image:
     repository: ghcr.io/otterscale/otterscale
     # Versions up to v1.6.2 put oidc: before a group ID, so the access given to a
-    # group by its ID needs a later one. They also take groups from ID tokens, where
-    # the plugin does not replace the names that other mappers write.
+    # group by its ID needs a later one. They also take groups from tokens
+    # that the plugin does not touch: ID tokens of the dashboard client, and tokens
+    # of clients that you add.
     tag: v1.6.1
     pullPolicy: IfNotPresent
 
