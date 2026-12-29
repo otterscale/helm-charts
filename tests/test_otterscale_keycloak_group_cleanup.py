@@ -193,6 +193,7 @@ def check_marks_a_group_renamed_in_keycloak_but_never_deletes_it():
         assert changes == want, (since, changes, log)
         assert '1 groups have the attributes of a directory\'s groups, but no objectGUID or entryUUID as their name: ' \
             '"The Team". They are marked with missing-since, but never deleted.' in log, log
+        assert 'see "A group renamed in Keycloak" in the README.md' in log, log
     # It has its identifier again, without or with a mistake in it.
     changes, log = cleanup(here, group("team", day(1)))
     assert changes == ["update groups/id-team -d attributes.missing-since"] and "it is back" in log, (changes, log)

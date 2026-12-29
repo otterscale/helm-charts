@@ -245,7 +245,7 @@ first_of() {
 }
 
 report_unwatched() {
-	local name attribute names=() left="left alone, since a directory has groups with such names"
+	local name attribute names=() left="left alone, since a directory has groups with such names; $README_SECTION"
 	for name in "${!seen[@]}"; do
 		# A mapper whose groups are not watched has no attributes here.
 		[[ ${seen[$name]} == , || -n ${found[$name]-} ]] || names+=("$name")
@@ -259,8 +259,8 @@ report_unwatched() {
 	done
 	if ((${#unidentified[@]} > 0)); then
 		[[ -n $other_names ]] ||
-			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak, or they are from before the group mapper went by the identifier"
-		log "${#unidentified[@]} groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name: $(first_of "${unidentified[@]}"). They are $left; $README_SECTION"
+			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak, or they are from before the group mapper went by the identifier; see \"A group renamed in Keycloak\" in the README.md of the otterscale chart"
+		log "${#unidentified[@]} groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name: $(first_of "${unidentified[@]}"). They are $left"
 	fi
 }
 

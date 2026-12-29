@@ -136,10 +136,10 @@ keycloakRealm:
 # A Job on every install and upgrade that brings the realm to settings
 # keycloakRealm cannot reach once the realm exists: the roles claim takes only
 # the dashboard client's roles; the dashboard client has the default client
-# scope kc-admin-api, moved out of its optional ones when it is there; and,
-# with Harbor, the groups claim and Harbor's admin role. It changes only what
-# differs.
-# When it cannot, the install or upgrade fails.
+# scope kc-admin-api, moved out of its optional ones when it is there; the
+# groups claim has the IDs of the user's groups; and, with Harbor, Harbor's
+# admin role. It changes only what differs. When it cannot, also when Keycloak
+# runs without the plugin that writes the IDs, the install or upgrade fails.
 # Logs in as the realm's client otterscale-keycloak-setup, which it makes with
 # the admin password when missing. Runs only with keycloak.enabled. See
 # "Keycloak setup job" in README.md for what it sets, how it logs in, its
@@ -147,16 +147,17 @@ keycloakRealm:
 keycloakSetup:
   # false = for a Keycloak you manage yourself; make the settings by hand.
   enabled: true
-  # How long to wait for Keycloak to answer: a positive whole number of
-  # seconds, and the render fails on anything else. Give Helm a longer
-  # --timeout than this + 300 seconds; see "When it fails" in README.md.
+  # How long to wait for Keycloak to answer, and to have the plugin: a positive
+  # whole number of seconds, and the render fails on anything else. Give Helm a
+  # longer --timeout than this + 300 seconds; see "When it fails" in README.md.
   waitSeconds: 600
   # Also for the pods of groupCleanup.
   resources: {}
   # A CronJob, with the same client, that deletes the Keycloak groups of an AD
-  # or LDAP server that have been missing from it for 30 days. It does nothing
-  # without a group mapper that names groups by objectGUID or entryUUID. See
-  # "Groups gone from the directory" in README.md.
+  # or LDAP server that have been missing from it for 30 days, where a group
+  # mapper names groups by objectGUID or entryUUID. It also marks the groups that
+  # someone renamed in Keycloak, and turns off a setting of the connection that
+  # deletes users. See "Groups gone from the directory" in README.md.
   groupCleanup:
     enabled: true
     # Once a day: it counts days, not runs. In the time zone of the cluster's

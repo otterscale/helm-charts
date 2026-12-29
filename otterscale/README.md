@@ -44,6 +44,34 @@ An installation that has the CA in values of its own, such as `keycloak.extraVol
 
 Values that set `keycloak.extraVolumeMounts` or `keycloak.extraVolumes` replace the chart's lists, and with them the mount of this Secret. Copy the `truststore` entry of both lists from the chart's `values.yaml` into them. The chart refuses to render without the mount.
 
+## Connecting AD or LDAP
+
+Users, groups and members come from the directory, and OtterScale and Harbor only choose which group gets which access. The connection is made by hand in the Keycloak admin console, realm `otterscale`, **User federation**. It is not in the values, so an upgrade does not change it, except for **Remove invalid users during searches**, which a [CronJob](#groups-gone-from-the-directory) turns off.
+
+First turn self-registration off (**Realm settings** > **Login** > **User registration**), or anyone who reaches the login page can make an account, and then list the users and groups.
+
+Several of Keycloak's defaults let one failed read, or one change in Keycloak, take access away or give it to the wrong people. Set all of these:
+
+| Setting | Value | Otherwise |
+|---|---|---|
+| Connection: **Connection URL** | Two servers, separated by a space | Nobody of the directory can log in while the only server is down |
+| Connection: **Connection timeout** | `1000` (milliseconds) | When the first server is gone altogether, logins fail before Keycloak tries the second |
+| Connection: **Bind DN** | An account that can only read | A mistake in the next two settings can change the directory |
+| Connection: **Edit mode** | `READ_ONLY` | A change of a user in Keycloak changes the directory, and deleting the user there deletes the directory's account |
+| Connection: **Remove invalid users during searches** | Off | One search that cannot find a user deletes the user's account and the access given to it |
+| Connection: **Cache policy** | `MAX_LIFESPAN`, with 5 minutes for example | People keep the access of a group for a long time after they left it, also when they log in again |
+| Connection: **Periodic changed users sync** or **Periodic full sync** | On, every 10 minutes for example | New groups of the directory cannot be chosen |
+| Group mapper: **Mode** | `READ_ONLY` | A change of a group's members in Keycloak can change the directory, even with a read-only connection |
+| Group mapper: **LDAP Groups DN** and **LDAP Filter** | Only the groups that OtterScale needs | Every group goes into its members' tokens, and [too many of them](#the-groups-claim) break requests. Everyone who logs in also sees the names of all groups |
+| Group mapper: **Group Name LDAP Attribute** | `objectGUID` for AD, `entryUUID` for OpenLDAP | Groups of the same name become one, see [Groups gone from the directory](#groups-gone-from-the-directory) |
+| Group mapper: **Mapped Group Attributes** | `sAMAccountName,distinguishedName` for AD, `cn,entryDN` for OpenLDAP | The dashboard has no name to show for the group, and the CronJob cannot tell which groups are the directory's |
+| Group mapper: **Groups Path** | `/` | Deleting the group that they are in gives all of them new IDs, and all access given to them is lost |
+| Group mapper: **Drop non-existing groups during sync** | Off | One sync that cannot read the groups deletes them, and with them the access given to them. It deletes the Harbor admin group too |
+| Group mapper: **Preserve Group Inheritance** | Off | The sync fails when one group is in two others |
+| Group mapper: **User Groups Retrieve Strategy** | `LOAD_GROUPS_BY_MEMBER_ATTRIBUTE_RECURSIVELY` for AD, `LOAD_GROUPS_BY_MEMBER_ATTRIBUTE` for OpenLDAP | With AD, members of a group in another group do not get the access of the outer one. With OpenLDAP, nobody gets any |
+
+When someone leaves, disable or delete the account in the directory, remove the person from the workspaces, and delete the account in Keycloak. The setting that keeps the accounts of users whom a search cannot find keeps this one too. It cannot log in, but nobody else can use its user name or email until it is deleted.
+
 ## Keycloak setup job
 
 Keycloak imports `files/keycloak-realm.json` only when the realm does not exist yet, so a realm created by an earlier version of this chart does not get later changes to that file. With `keycloak.enabled`, a Job (`<release>-keycloak-setup`) runs after every install and upgrade and brings the realm to the settings below, which `files/keycloak-realm.json` gives a new realm:
@@ -239,14 +267,32 @@ The first run on a realm from an earlier chart adds the client `otterscale-keycl
 
 - The roles claim loses the roles of other clients, such as `account`'s default roles (`manage-account`, `view-profile` and others). The server turns that claim into cluster groups, so `oidc:manage-account` and the like go away, and a role named `admin` under another client no longer makes its holders platform admins. Bindings made to those groups stop working.
 - The `groups` claim has the IDs of Keycloak groups and the dashboard client's roles instead of the names of Keycloak groups. Harbor admins stay Harbor admins. A Keycloak group that someone added to a Harbor project by its name gives nothing there anymore: add it again by its ID.
+- Bindings in a cluster to `oidc:<name of a Keycloak group>` stop working. They worked only where someone had added a mapper that writes group names to the dashboard client. See [Bindings to the name of a group](#bindings-to-the-name-of-a-group), before the upgrade.
 - Members of the Harbor admin group are Harbor admins also when they use Harbor through the dashboard. Before, they were Harbor admins only when they logged in to Harbor directly.
 - The dashboard client gets the default client scope `kc-admin-api`, if it lacks it, as on a realm from before Keycloak 26.8.2, or has it as an optional one. Without it, Keycloak 26.8.2 lets the dashboard list no users in workspace members, cluster role bindings and cluster import.
 - Where the realm has an AD or LDAP server whose group mapper names groups by `objectGUID` or `entryUUID`, a CronJob deletes its groups that have been missing for 30 days. It deletes none because of any other mapper, such as one with `cn`, Keycloak's default. See [Groups gone from the directory](#groups-gone-from-the-directory).
 
 Users get the new claims at their next token, within the access token lifespan (5 minutes by default). Harbor reads its OIDC settings only at startup; the upgrade restarts harbor-core.
 
+### Bindings to the name of a group
+
+A binding to `oidc:<client role>` keeps working, where the role is one of the dashboard client. So give the group a role of the same name before the upgrade, and the binding works before, during and after it, and after a rollback too:
+
+1. List the bindings to such names, in each cluster. Leave out those whose name is a role of the dashboard client already:
+
+   ```sh
+   kubectl get clusterrolebindings,rolebindings -A -o json | jq -r '.items[] | . as $b | .subjects[]?
+     | select(.kind == "Group" and (.name | startswith("oidc:"))) | "\($b.kind) \($b.metadata.namespace // "-") \($b.metadata.name) \(.name)"'
+   ```
+
+2. In the Keycloak admin console, realm `otterscale`: **Clients** > the dashboard client (`otterscale-dashboard`) > **Roles** > **Create role**. The name is what follows `oidc:`, with a leading `/` if it has one: `/ops` for `oidc:/ops`.
+3. **Groups** > the group > **Role mapping** > **Assign role** > **Client roles**: that role.
+4. Upgrade.
+
+The members of the groups inside that group get the access too. Never do this for a group named `admin` or like the Harbor admin group (`harbor_admin` by default): a role of that name makes all its members admins.
+
 ### Rolling back
 
-A rollback needs no step in Keycloak. The settings of the Job stay in the realm, and Harbor's `groups` claim still has the role that makes its holders Harbor admins.
+A rollback needs no step in Keycloak. The settings of the Job stay in the realm, and Harbor's `groups` claim still has the role that makes its holders Harbor admins. Keycloak runs without [the plugin](#the-groups-claim) again, so access given to a group by its ID stops working until the next upgrade.
 
 What someone gave to a Keycloak group by its name in a Harbor project does not come back, because the claim no longer has the names of groups.
