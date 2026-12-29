@@ -42,12 +42,6 @@ data:
     {{ join "\t" (list "admin-api-scope" $client.clientId) }}
     {{- end }}
     {{- end }}
-    {{- $plugin := include "otterscale.keycloak.groupClaimMapper" . }}
-    {{ join "\t" (list "plugin" $plugin) }}
-    {{- include "otterscale.keycloakSetup.mapperPlan" (dict "realm" $realm "type" $plugin) | nindent 4 }}
-    {{- if .Values.harbor.enabled }}
-    {{ join "\t" (list "no-mapper" .Values.keycloakRealm.clients.harbor.id "groups-mapper" "oidc-group-membership-mapper") }}
-    {{- end }}
     {{- $claim := include "otterscale.keycloak.groupsClaim" . }}
     {{- range $client := $realm.clients }}
     {{- $ours := list }}
@@ -56,9 +50,18 @@ data:
     {{- $ours = append $ours $m.name }}
     {{- end }}
     {{- end }}
+    {{- if and $.Values.harbor.enabled (eq $client.clientId $.Values.keycloakRealm.clients.harbor.id) }}
+    {{- $ours = append $ours "groups-mapper" }}
+    {{- end }}
     {{- if $ours }}
     {{ join "\t" (concat (list "other-mappers" $client.clientId $claim) $ours) }}
     {{- end }}
+    {{- end }}
+    {{- $plugin := include "otterscale.keycloak.groupClaimMapper" . }}
+    {{ join "\t" (list "plugin" $plugin) }}
+    {{- include "otterscale.keycloakSetup.mapperPlan" (dict "realm" $realm "type" $plugin) | nindent 4 }}
+    {{- if .Values.harbor.enabled }}
+    {{ join "\t" (list "no-mapper" .Values.keycloakRealm.clients.harbor.id "groups-mapper" "oidc-group-membership-mapper") }}
     {{- end }}
 ---
 apiVersion: batch/v1

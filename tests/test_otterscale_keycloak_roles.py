@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from keycloak_script import PLUGIN  # noqa: E402
+from keycloak_script import CHECK, PLUGIN  # noqa: E402
 from render import (  # noqa: E402
     find, keycloak_client, keycloak_realm, render_otterscale, run, template,
     OTTERSCALE_CHART as CHART, OTTERSCALE_DASHBOARD_CLIENT as DASHBOARD, OTTERSCALE_HARBOR_CLIENT as HARBOR,
@@ -72,7 +72,7 @@ def check_harbor_groups_claim():
             m, plugin = sorted(mappers, key=lambda m: m["protocolMapper"] == PLUGIN)
             assert plugin["protocolMapper"] == PLUGIN and plugin["name"] == "group-claim-mapper", plugin
             assert plugin["config"].get("role.client") == dashboard, (extra, plugin)
-            assert plugin["config"].get("excluded.group") == "otterscale-group-check", (extra, plugin)
+            assert plugin["config"].get("excluded.group") == CHECK, (extra, plugin)
             assert plugin["config"].get("introspection.token.claim") == "true", (extra, plugin)
             assert keycloak_roles_flags(plugin) == flags, (extra, client_id, plugin)
             assert m["protocolMapper"] == CLIENT_ROLE_MAPPER, m

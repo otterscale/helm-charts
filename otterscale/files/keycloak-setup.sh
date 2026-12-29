@@ -234,7 +234,7 @@ require_plugin() {
 			--fields 'protocolMapperTypes(openid-connect(id))' --format csv --noquotes) || exit 1
 		[[ ,$types, == *",$plugin,"* ]] && break
 		((SECONDS < KEYCLOAK_WAIT_SECONDS)) || fail "find plugin $plugin in Keycloak" \
-			"Keycloak runs without it, so nobody has the access given to a group by its ID. Harbor admins keep their role. See if $plugin.jar is among the files of \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE exec $KEYCLOAK_SETUP_KEYCLOAK-0 -c keycloak -- ls -l /opt/keycloak/providers\". An init container copies it there from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later. If it is there, it is not the plugin of that image, and Keycloak's log does not say so. Correct keycloak.extraInitContainers or keycloak.extraVolumeMounts and upgrade again"
+			"Keycloak runs without it, so nobody has the access given to a group by its ID. Harbor admins keep their role. First see that every Keycloak pod has restarted since the upgrade and is ready. Why one is not may be in: $KEYCLOAK_LOG_COMMAND. Then see if $plugin.jar is among the files of \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE exec $KEYCLOAK_SETUP_KEYCLOAK-0 -c keycloak -- ls -l /opt/keycloak/providers\". An init container copies it there from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later. If it is there, it is not the plugin of that image, and Keycloak's log does not say so. Correct keycloak.extraInitContainers or keycloak.extraVolumeMounts and upgrade again"
 		[[ -n $waiting ]] || log "Keycloak has no plugin $plugin; looking again until ${KEYCLOAK_WAIT_SECONDS}s have passed (keycloakSetup.waitSeconds), since the upgrade may still be starting the Keycloak that has it"
 		waiting=1
 		sleep 5
@@ -300,7 +300,7 @@ report_other_mappers() {
 			[[ $assigned == *"$scope"* && $scope != '"microprofile-jwt"' ]] || continue
 			mapper+=" of its client scope $scope"
 		fi
-		log "client $client: left mapper $mapper alone, which writes claim $claim too. Remove it if it writes names of groups: while Keycloak runs without the plugin, members of a group that is named like the ID of another one get that group's access"
+		log "client $client: left mapper $mapper alone, which writes claim $claim too. Remove it if it writes names of groups: while Keycloak runs without the plugin, members of a group that is named like the Harbor admin group become Harbor admins, and members of one that is named like the ID of another group get that group's access"
 	done <<<"$writers"
 }
 

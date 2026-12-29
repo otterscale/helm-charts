@@ -80,17 +80,17 @@ def check_plan_is_the_realm_settings():
         ("mapper", HARBOR, "harbor-roles-mapper"),
         ("admin-api-scope", DASHBOARD),
         ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
+        ("other-mappers", DASHBOARD, "groups"),
+        ("other-mappers", HARBOR, "groups"),
         ("plugin", PLUGIN),
         ("mapper", DASHBOARD, "group-claim-mapper"),
         ("mapper", HARBOR, "group-claim-mapper"),
         KEYCLOAK_SETUP_NO_GROUPS_MAPPER[:3],
-        ("other-mappers", DASHBOARD, "groups"),
-        ("other-mappers", HARBOR, "groups"),
     ], plan
-    assert plan[9] == KEYCLOAK_SETUP_NO_GROUPS_MAPPER, plan[9]
-    for setting in plan[-2:]:
-        assert sorted(setting[3:]) == ["group-claim-mapper", "harbor-roles-mapper"], setting
-    for setting in plan[7:9]:
+    assert plan[-1] == KEYCLOAK_SETUP_NO_GROUPS_MAPPER, plan[-1]
+    for setting, older in zip(plan[6:8], ([], ["groups-mapper"])):
+        assert sorted(setting[3:]) == sorted(["group-claim-mapper", "harbor-roles-mapper", *older]), setting
+    for setting in plan[9:11]:
         assert setting[3:5] == ("openid-connect", PLUGIN), setting
         assert setting[5] == keycloak_setup_realm_mapper(d, setting[1], setting[2])["config"], setting
     assert plan[0] == ("group-role", "harbor_admin", DASHBOARD, "harbor_admin"), plan[0]
@@ -110,17 +110,17 @@ def check_plan_follows_the_dashboard_client():
         ("mapper", HARBOR, "harbor-roles-mapper"),
         ("admin-api-scope", "hub"),
         ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
+        ("other-mappers", "hub", "groups"),
+        ("other-mappers", HARBOR, "groups"),
         ("plugin", PLUGIN),
         ("mapper", "hub", "group-claim-mapper"),
         ("mapper", HARBOR, "group-claim-mapper"),
         KEYCLOAK_SETUP_NO_GROUPS_MAPPER[:3],
-        ("other-mappers", "hub", "groups"),
-        ("other-mappers", HARBOR, "groups"),
     ], plan
     assert plan[1][5]["claim.name"] == "resource_access.hub.roles", plan[1]
     for setting in plan[1:4]:
         assert setting[5]["usermodel.clientRoleMapping.clientId"] == "hub", setting
-    for setting in plan[7:9]:
+    for setting in plan[9:11]:
         assert setting[5]["role.client"] == "hub", setting
     assert DASHBOARD not in json.dumps(plan), plan
 
@@ -137,11 +137,11 @@ def check_plan_without_harbor_has_no_harbor_settings():
         ("mapper", DASHBOARD, "roles-mapper"),
         ("admin-api-scope", DASHBOARD),
         ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
+        ("other-mappers", DASHBOARD, "groups"),
         ("plugin", PLUGIN),
         ("mapper", DASHBOARD, "group-claim-mapper"),
-        ("other-mappers", DASHBOARD, "groups"),
     ], plan
-    assert plan[-1][3:] == ("group-claim-mapper",), plan[-1]
+    assert plan[3][3:] == ("group-claim-mapper",), plan[3]
 
 
 def check_plan_gives_the_admin_api_scope_where_the_realm_does():
@@ -532,11 +532,17 @@ def check_script_keeps_harbors_admins_wherever_it_stops():
 def check_script_stops_without_the_plugin():
     realm = keycloak_setup_older_realm()
     realm["serverinfo"] = [serverinfo(*(t for t in MAPPER_TYPES if t != PLUGIN))]
+    realm[f"clients/id-{DASHBOARD}/protocol-mappers/models"].append({
+        "id": "id-own", "name": "own groups", "protocolMapper": "oidc-group-membership-mapper",
+        "config": {"claim.name": "groups"}})
     status, log, changes, realm = keycloak_setup_run(realm)
+    left = [line.split(":")[1].split(" alone")[0] for line in log if "left mapper" in line]
+    assert left == [' left mapper "own groups"'], log
     assert status == 1 and log[-1].startswith(f'FAILED: step "find plugin {PLUGIN} in Keycloak" failed: '), log
     for word in ("nobody has the access given to a group by its ID", "Harbor admins keep their role", f"{PLUGIN}.jar",
+                 "Correct keycloak.extraInitContainers or keycloak.extraVolumeMounts",
                  f"kubectl -n {NS} exec {RELEASE}-keycloak-0 -c keycloak -- ls -l /opt/keycloak/providers",
-                 "ghcr.io/otterscale/keycloakify, 1.3.0"):
+                 "ghcr.io/otterscale/keycloakify, 1.3.0", keycloak_setup_env(DOCS)["KEYCLOAK_LOG_COMMAND"]["value"]):
         assert word in log[-1], (word, log[-1])
     assert keycloak_setup_claim(realm, HARBOR) == ["harbor_admin", "harbor_admin"], realm
     assert not [c for c in changes if "group-claim-mapper" in c or "groups-mapper" in c], changes

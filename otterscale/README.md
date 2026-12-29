@@ -101,7 +101,7 @@ The Job stays until the next install or upgrade, and its log (see below) shows w
 
 The type of the mapper `group-claim-mapper` is a plugin, `otterscale-group-claim-mapper.jar`. An init container of Keycloak (`keycloak.extraInitContainers`) copies it from the image `ghcr.io/otterscale/keycloakify`, 1.3.0 or later, to `/opt/keycloak/providers`. The chart refuses to render when values of your own drop the copy or its mount.
 
-The plugin runs after all other mappers and replaces what they wrote to the claim. It does not touch the ID token of the dashboard client, and the server reads no groups from an ID token.
+The plugin runs after all other mappers and replaces what they wrote to the claim. It does not touch the ID token of the dashboard client, nor the tokens of clients that you add. A server later than v1.6.2 reads no groups from these.
 
 Remove every mapper of your own that writes names of groups to `groups`. While Keycloak runs without the plugin, those names count: members of a group named like the Harbor admin group become Harbor admins, and members of one named like another group's ID get that group's access. The Job leaves such mappers alone and logs their names.
 
@@ -173,13 +173,13 @@ kubectl -n otterscale-system logs job/otterscale-keycloak-setup
 
 The usual reasons:
 
-- **Keycloak is not ready** within `keycloakSetup.waitSeconds` (600 by default). The log says whether it did not answer, or answered with an error, whose reason is in Keycloak's own log. Keycloak does not start with a plugin that was built for another Keycloak version: use the `keycloak.image.tag` and the `keycloakify` image of the same chart version. The Job waits for Keycloak, and tries again when Keycloak stops answering mid-run, as it does while an upgrade replaces its pod. The Job may run up to `waitSeconds` + 300 seconds (its `activeDeadlineSeconds`), 15 minutes by default. Give Helm a `--timeout` longer than that, or Helm gives up first and reports only a timeout: Helm's default, 5m, is shorter than the default `waitSeconds`.
+- **Keycloak is not ready** within `keycloakSetup.waitSeconds` (600 by default). The log says whether it did not answer, or answered with an error, whose reason is in Keycloak's own log. A plugin that was built for another Keycloak version may keep Keycloak from starting: use the `keycloak.image.tag` and the `keycloakify` image of the same chart version. A Keycloak that starts is no proof that the two match, and the Job does not check it. The Job waits for Keycloak, and tries again when Keycloak stops answering mid-run, as it does while an upgrade replaces its pod. The Job may run up to `waitSeconds` + 300 seconds (its `activeDeadlineSeconds`), 15 minutes by default. Give Helm a `--timeout` longer than that, or Helm gives up first and reports only a timeout: Helm's default, 5m, is shorter than the default `waitSeconds`.
 - **Keycloak takes a request and does not answer it.** The Job gives each request 60 seconds, and stops by itself a minute before its `activeDeadlineSeconds`, so that its log has the step. When the log says that the job's own time ran out, all the steps together took too long, as when Keycloak was ready late. Upgrade again once Keycloak is ready. A Job that reaches its `activeDeadlineSeconds` anyway, such as when its image takes long to pull, loses its log, since Kubernetes deletes the pod. `kubectl -n <namespace> describe job <release>-keycloak-setup` then shows `DeadlineExceeded`.
 - **The client is not ready, and the admin cannot log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in or lacks a role or the client scope, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.
-- **Keycloak runs without the plugin** of [the groups claim](#the-groups-claim). The log has the command that shows whether the file is there. Keycloak's own log says nothing about it.
-- Adding `group-claim-mapper` fails with `ProtocolMapper provider not found`: a Keycloak without the plugin answered. That can happen with several `keycloak.replicas`, while they restart one after another. Upgrade again.
+- **Keycloak runs without the plugin** of [the groups claim](#the-groups-claim). First see that every Keycloak pod has restarted since the upgrade and is ready: while one cannot start, the old ones answer. Then see whether the file is there, with the command in the log. For a file that holds no plugin, Keycloak's own log says nothing.
+- **Adding mapper `group-claim-mapper` fails** with `Resource not found for url`, although the client is there: a Keycloak without the plugin answered. That can happen with several `keycloak.replicas`, while they restart one after another. Upgrade again.
 
 After fixing the cause, run the upgrade again.
 
@@ -281,7 +281,7 @@ Users get the new claims at their next token, within the access token lifespan (
 
 A binding to `oidc:<client role>` keeps working, where the role is one of the dashboard client. So give the group a role of the same name before the upgrade, and the binding works before, during and after it, and after a rollback too:
 
-1. List the bindings to such names, in each cluster. Leave out those whose name is a role of the dashboard client that the group of that name has already. Where the role exists but the group does not have it, skip step 2:
+1. List the bindings to such names, in each cluster. Take only those that you made for a Keycloak group, and leave out those for the holders of a client role, such as `oidc:admin`. Leave out a group that has the role of its name already. Where the role exists but the group does not have it, skip step 2:
 
    ```sh
    kubectl get clusterrolebindings,rolebindings -A -o json | jq -r '.items[] | . as $b | .subjects[]?

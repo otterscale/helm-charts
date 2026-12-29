@@ -212,7 +212,7 @@ def create(state, path, body):
         body = {"config": {}, **body}
     elif path.endswith("/protocol-mappers/models"):
         if body["protocolMapper"] not in mapper_types(state):
-            sys.exit("ProtocolMapper provider not found [404]")
+            sys.exit(f"Resource not found for url: http://keycloak/admin/realms/otterscale/{path}")
         body = {"consentRequired": False, **body}
     body = {"id": f"id-{body['name']}", **body}
     state.setdefault(path, []).append(body)

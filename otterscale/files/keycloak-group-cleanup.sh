@@ -8,6 +8,7 @@ KCADM_TIMEOUT_SECONDS=300
 . "${BASH_SOURCE[0]%/*}/common.sh"
 
 MISSING=missing-since
+RENAMED=renamed
 CHECK=$KEYCLOAK_CHECK_GROUP
 MAPPER_FILE=/tmp/keycloak-group-mapper.json
 # Keycloak returns 10 subgroups to a request that sets no max.
@@ -190,9 +191,9 @@ judge() {
 		# No day here: with a mistake in the name that repairs the group, the next
 		# run would take the day for the one since when the group is missing.
 		unidentified+=("$name")
-		[[ -n $other_names || $since == '[ "renamed" ]' ]] ||
+		[[ -n $other_names || $since == "[ \"$RENAMED\" ]" ]] ||
 			change "mark $label: its name is no objectGUID or entryUUID, so the directory no longer gives it members" \
-				update "groups/$id" -s "attributes.$MISSING=[\"renamed\"]"
+				update "groups/$id" -s "attributes.$MISSING=[\"$RENAMED\"]"
 		return
 	fi
 	if ! [[ $since =~ ^\[\ \"([0-9]{4}-[0-9]{2}-[0-9]{2})\"\ \]$ ]] ||

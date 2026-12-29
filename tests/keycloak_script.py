@@ -17,6 +17,7 @@ FAKE_KCADM = os.path.join(os.path.dirname(__file__), "fake_kcadm.py")
 
 
 PLUGIN = "otterscale-group-claim-mapper"
+CHECK = "otterscale-group-check"
 MAPPER_TYPES = ("oidc-usermodel-client-role-mapper", PLUGIN, "oidc-hardcoded-claim-mapper")
 CLIENT_SCOPES = {"profile": [], ADMIN_API_SCOPE: [], "email": [],
                  "microprofile-jwt": [{"name": "groups", "protocolMapper": "oidc-usermodel-realm-role-mapper",
