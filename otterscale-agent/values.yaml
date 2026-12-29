@@ -93,6 +93,8 @@ tenantOperator:
   # Rendering fails if `from` no longer appears in that file.
   images:
     tenantOperator:
+      # Update files/tenant-operator/install.yaml from the same release: only its
+      # CRD refuses a workspace group that is not a Keycloak group ID.
       from: ghcr.io/otterscale/tenant-operator:v1.6.1
       repository: ghcr.io/otterscale/tenant-operator
       # renovate: image=ghcr.io/otterscale/tenant-operator

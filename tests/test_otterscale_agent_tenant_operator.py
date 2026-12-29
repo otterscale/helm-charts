@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 
 import yaml
@@ -30,10 +31,18 @@ def key(d):
     return d["kind"], d["metadata"]["name"]
 
 
-def groups_schema(d):
+def workspace_schema(d):
     crd = find(d, "CustomResourceDefinition", CRD)
     version = next(v for v in crd["spec"]["versions"] if v["name"] == "v1alpha1")
-    return version["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"]["groups"]
+    return version["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"]
+
+
+def groups_schema(d):
+    return workspace_schema(d)["groups"]
+
+
+def rules(schema):
+    return [v["rule"] for v in schema["x-kubernetes-validations"]]
 
 
 def check_groups_list():
@@ -50,13 +59,23 @@ def check_groups_list():
 
 def check_group_subject():
     properties = groups_schema(docs())["items"]["properties"]
-    assert sorted(properties) == ["role", "subject"], sorted(properties)
+    assert sorted(properties) == ["name", "role", "subject"], sorted(properties)
+    # Nothing but this rule keeps a name out, which RBAC and Harbor would take
+    # for another group: the operator uses the subject as it is.
     subject = properties["subject"]
     assert subject["type"] == "string", subject
-    assert subject["minLength"] == 1, subject
-    assert subject["maxLength"] == 255, subject
-    rules = [v["rule"] for v in subject["x-kubernetes-validations"]]
-    assert rules == ["self == self.trim()"], rules
+    pattern, = re.fullmatch(r"self\.matches\('(.+)'\)", *rules(subject)).groups()
+    assert re.search(pattern, "3f2b8c1e-7a4d-4e9b-9c65-0d1e2f3a4b5c"), pattern
+    for name in ("ops-team", "oidc:3f2b8c1e-7a4d-4e9b-9c65-0d1e2f3a4b5c", "3F2B8C1E-7A4D-4E9B-9C65-0D1E2F3A4B5C",
+                 "system:authenticated", ""):
+        assert not re.search(pattern, name), (pattern, name)
+
+
+def check_group_display_name():
+    members = workspace_schema(docs())["members"]["items"]["properties"]
+    name = groups_schema(docs())["items"]["properties"]["name"]
+    assert {k: v for k, v in name.items() if k != "description"} == {
+        k: v for k, v in members["name"].items() if k != "description"}, (name, members["name"])
 
 
 def check_group_role():
@@ -86,5 +105,5 @@ def check_image_only_change_to_deployment():
 
 
 if __name__ == "__main__":
-    run([check_groups_list, check_group_subject, check_group_role,
+    run([check_groups_list, check_group_subject, check_group_display_name, check_group_role,
          check_objects_as_generated, check_image_only_change_to_deployment])
