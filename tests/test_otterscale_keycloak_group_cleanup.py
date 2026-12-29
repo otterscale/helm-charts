@@ -41,16 +41,6 @@ def check_switches_turn_it_off():
     find(render_otterscale("--set", "keycloakSetup.groupCleanup.enabled=false"), "Job", SETUP)
 
 
-def check_dashboard_knows_the_days_until_a_group_goes():
-    def days(*extra):
-        return find(render_otterscale(*extra), "ConfigMap", f"{RELEASE}-dashboard-config")["data"]["GROUP_REMOVAL_DAYS"]
-
-    env = {e["name"]: e.get("value") for e in container(cleanup_pod(DOCS), "keycloak-group-cleanup")["env"]}
-    assert days() == env["GROUP_REMOVAL_DAYS"] == "30", (days(), env)
-    for off in ("keycloakSetup.groupCleanup.enabled", "keycloakSetup.enabled"):
-        assert days("--set", f"{off}=false") == "", off
-
-
 def check_uses_the_setup_jobs_image_and_client_but_not_the_admin():
     docs = render_otterscale("--set", "keycloak.imagePullSecrets[0].name=pull")
     pod, setup = cleanup_pod(docs), find(docs, "Job", SETUP)["spec"]["template"]["spec"]
@@ -62,7 +52,7 @@ def check_uses_the_setup_jobs_image_and_client_but_not_the_admin():
         assert pod[field] == setup[field], (field, pod[field], setup[field])
     env = {e["name"]: e for e in ours["env"]}
     assert env.pop("KEYCLOAK_DEADLINE_SECONDS")["value"] == str(deadline), deadline
-    env.pop("GROUP_REMOVAL_DAYS")
+    assert env.pop("GROUP_REMOVAL_DAYS")["value"] == "30", ours["env"]
     assert sorted(env) == ["KC_CLI_CLIENT_SECRET", "KEYCLOAK_LOG_COMMAND", "KEYCLOAK_REALM", "KEYCLOAK_SETUP_CLIENT",
                            "KEYCLOAK_URL"], env
     for e in env.values():
@@ -326,7 +316,6 @@ def check_failures_are_in_the_log():
 if __name__ == "__main__":
     DOCS = render_otterscale()
     run([check_runs_once_a_day_and_never_twice_at_a_time, check_switches_turn_it_off,
-         check_dashboard_knows_the_days_until_a_group_goes,
          check_uses_the_setup_jobs_image_and_client_but_not_the_admin, check_can_write_to_tmp_only,
          check_name_fits_a_cronjob,
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,

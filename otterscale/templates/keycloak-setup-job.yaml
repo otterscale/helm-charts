@@ -50,28 +50,6 @@ data:
     {{ join "\t" (list "admin-api-scope" $client.clientId) }}
     {{- end }}
     {{- end }}
-    {{- range $user := $realm.users }}
-    {{- if and $user.serviceAccountClientId (ne $user.serviceAccountClientId (include "otterscale.keycloakSetup.clientId" $)) }}
-    {{- range $client, $roles := $user.clientRoles }}
-    {{ join "\t" (concat (list "service-account-roles" $user.serviceAccountClientId $client) $roles) }}
-    {{- end }}
-    {{- end }}
-    {{- end }}
-    {{- /* Keycloak lets a request through only when every permission for that
-    scope passes, and has no strategy but UNANIMOUS for a permission, so view
-    has one permission, with a policy that takes either. */}}
-    {{- $dashboard := .Values.keycloakRealm.clients.dashboard.id }}
-    {{- range $setting := list
-      (list "admin-permissions")
-      (list "policy" "role" "otterscale-platform-admin" (printf "roles=%s/admin" $dashboard))
-      (list "policy" "user" "otterscale-dashboard-service-account" (printf "users=%s" $dashboard))
-      (list "policy" "aggregate" "otterscale-dashboard-viewer" "decisionStrategy=AFFIRMATIVE" "policies=otterscale-dashboard-service-account,otterscale-platform-admin")
-      (list "permission" "scope" "otterscale-dashboard-client-view" "resourceType=Clients" (printf "resources=%s" $dashboard) "scopes=view" "policies=otterscale-dashboard-viewer")
-      (list "permission" "scope" "otterscale-dashboard-client-manage" "resourceType=Clients" (printf "resources=%s" $dashboard) "scopes=manage,map-roles" "policies=otterscale-platform-admin")
-      (list "permission" "scope" "otterscale-groups-manage" "resourceType=Groups" "resources=Groups" "scopes=manage,view" "policies=otterscale-platform-admin")
-    }}
-    {{ join "\t" $setting }}
-    {{- end }}
     {{- if .Values.harbor.enabled }}
     {{ join "\t" (list "no-mapper" .Values.keycloakRealm.clients.harbor.id "groups-mapper" "oidc-group-membership-mapper") }}
     {{- end }}

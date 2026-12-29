@@ -212,8 +212,7 @@ realm-management
 
 {{- /*
 Without manage-clients it cannot find a client, without manage-users a
-group, and without manage-realm it cannot add or change a mapper or set the
-admin permissions (Keycloak 26.8.2 takes manage-realm for that).
+group, and without manage-realm it cannot add or change a mapper.
 */ -}}
 {{- define "otterscale.keycloakSetup.clientRoles" -}}
 manage-clients manage-realm manage-users
@@ -269,16 +268,6 @@ imagePullPolicy: {{ .pullPolicy }}
     secretKeyRef:
       name: {{ include "otterscale.keycloakSetup.clientSecretName" . }}
       key: {{ include "otterscale.keycloak.clientSecretKey" . }}
-{{- end -}}
-
-{{- /*
-How long the cleanup keeps a group that is gone from its directory. Empty when
-the cleanup is off, and nothing deletes the group.
-*/ -}}
-{{- define "otterscale.keycloakSetup.groupRemovalDays" -}}
-{{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled .Values.keycloakSetup.groupCleanup.enabled -}}
-30
-{{- end -}}
 {{- end -}}
 
 {{- define "otterscale.keycloak.consoleURL" -}}

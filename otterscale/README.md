@@ -46,7 +46,7 @@ Values that set `keycloak.extraVolumeMounts` or `keycloak.extraVolumes` replace 
 
 ## Keycloak setup job
 
-Keycloak imports `files/keycloak-realm.json` only when the realm does not exist yet, so a realm created by an earlier version of this chart does not get later changes to that file. With `keycloak.enabled`, a Job (`<release>-keycloak-setup`) runs after every install and upgrade and brings the realm to the settings below. All but the last are those `files/keycloak-realm.json` gives a new realm. The last, the admin permissions, is only in `templates/keycloak-setup-job.yaml`, so a new realm gets it from the Job too:
+Keycloak imports `files/keycloak-realm.json` only when the realm does not exist yet, so a realm created by an earlier version of this chart does not get later changes to that file. With `keycloak.enabled`, a Job (`<release>-keycloak-setup`) runs after every install and upgrade and brings the realm to the settings below, which `files/keycloak-realm.json` gives a new realm:
 
 - The roles claim (`resource_access.<dashboard client>.roles`, mapper `roles-mapper` of the dashboard client) takes only the dashboard client's roles.
 - The dashboard client has the default client scope `kc-admin-api`. Keycloak 26.8.2 refuses every Admin API request of a client without it, so the dashboard lists no users. Its upgrade to 26.8.2 makes the scope in every realm, but gives it only to Keycloak's own admin clients. An optional client scope reaches a token only when the request asks for it, so where the client has `kc-admin-api` as an optional one, the Job takes it out of the optional client scopes and adds it to the default ones.
@@ -55,14 +55,12 @@ Keycloak imports `files/keycloak-realm.json` only when the realm does not exist 
   - A `harbor-roles-mapper` on the Harbor client writes the same claim to the ID token, the access token and userinfo. Harbor reads its groups from it.
   - The dashboard client has a role named after `harborOIDC.adminGroup` (`harbor_admin` by default), and the top-level group of that name holds it. Holders of that role are Harbor admins.
   - The Harbor client has no `groups-mapper`, which an earlier chart gave it. That mapper wrote Keycloak group names to a `groups` claim. The Job removes it last, because the Harbor that an upgrade replaces still reads it.
-- The dashboard client's service account has the roles `view-users` and `query-clients` of `realm-management`.
-- Keycloak's fine-grained admin permissions are on for the realm, with the policies and permissions of [Who may manage grants in Keycloak](#who-may-manage-grants-in-keycloak).
 
 The Job checks each setting first and changes only what differs, so it changes nothing on a realm that already has them. It leaves everything else alone. It removes only two things: that `groups-mapper`, and `kc-admin-api` from a client's optional client scopes when it moves it to the default ones. It uses Keycloak's own image, and needs Keycloak 26.8.2 or later, which `keycloak.image.tag` sets by default: an earlier Keycloak has no `kc-admin-api` client scope, and the Job fails when it finds none.
 
 The Job logs in as a client of the realm made for it, `otterscale-keycloak-setup`, with the secret in the Secret `<release>-keycloak-setup-client-secret` (key `client-secret`). The chart generates that secret when it first makes the Secret, and keeps it after that. Helm does not delete the Secret: it stays through a rollback to a chart version without it, through turning `keycloakSetup.enabled` off, and after an uninstall, so that the secret keeps matching the client in Keycloak. Delete it by hand after an uninstall when the Keycloak is gone too. The client has a service account only, and needs:
 
-- these roles of `realm-management`: `manage-clients` to find the clients and add the role, `manage-users` to find or add the group and to delete [groups gone from the directory](#groups-gone-from-the-directory), both to give the group the role, and `manage-realm` to add or change mappers and to set the admin permissions (Keycloak 26.8.2 takes it for that);
+- these roles of `realm-management`: `manage-clients` to find the clients and add the role, `manage-users` to find or add the group and to delete [groups gone from the directory](#groups-gone-from-the-directory), both to give the group the role, and `manage-realm` to add or change mappers;
 - the default client scope `kc-admin-api`, without which Keycloak 26.8.2 refuses the client's every Admin API request.
 
 Keycloak offers two ways to narrow this, and the chart uses neither. Letting client admins change mappers without `manage-realm` takes a realm setting, the mapper types client admins may change, and that setting holds for every client admin of the realm. Fine-grained admin permissions cannot limit adding groups to the one group the Job adds, and a holder of `manage-realm` can widen its own permissions again.
@@ -71,35 +69,19 @@ A new realm has this client. When the client cannot log in or lacks any of these
 
 The Job stays until the next install or upgrade, and its log (see below) shows what it changed.
 
-### Who may manage grants in Keycloak
-
-A grant is a role of the dashboard client. Workspaces, clusters and Harbor take grants by name. The dashboard lists them as the dashboard client's service account, and creates, assigns and deletes them as the platform admin who is logged in. A platform admin is a holder of the dashboard client's `admin` role, directly or through a group.
-
-Neither has a role of `realm-management` that reaches further. With `manage-clients` they could read the secret of every client, also the setup client's, and take over the realm with it. With `view-clients` they could see the settings of every client. The Job gives them these fine-grained admin permissions instead, in the Keycloak admin console under **Permissions**:
-
-| Permission | On | Scopes | For |
-|---|---|---|---|
-| `otterscale-dashboard-client-view` | the dashboard client | `view` | policy `otterscale-dashboard-viewer`: the service account or a platform admin |
-| `otterscale-dashboard-client-manage` | the dashboard client | `manage`, `map-roles` | policy `otterscale-platform-admin` |
-| `otterscale-groups-manage` | all groups | `view`, `manage` | policy `otterscale-platform-admin` |
-
-A user who loses the `admin` role loses these at once, also with a token that has not expired.
-
-The Job puts a changed policy or permission of these names back, and leaves any other alone. Keycloak lets a request through only when every permission for the same client and scope passes. A second `view` permission on the dashboard client with another policy therefore takes the view away from everyone that policy turns down.
-
 ### Groups gone from the directory
 
-Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). Otherwise one sync that cannot read the groups takes away every grant they hold. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, with their grants, once 30 days have passed since the first run that missed them, and no run has found them since. Days on which it could not read the server count too.
+Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). Otherwise one sync that cannot read the groups takes away all the access given to them. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, once 30 days have passed since the first run that missed them, and no run has found them since. Days on which it could not read the server count too.
 
 **Group Name LDAP Attribute** of the group mapper must be an identifier that the server never gives to another group: `objectGUID` for AD, `entryUUID` for OpenLDAP. Keycloak knows a group by that value alone. With `cn`, Keycloak's default:
 
-- A group that is deleted and made again under the same name gets the grants of the old one.
-- Groups of the same name in two places become one, and the members of each get the grants of both.
+- A group that is deleted and made again under the same name gets the access of the old one.
+- Groups of the same name in two places become one, and the members of each get the access of both.
 - A group named after the Harbor admin group (`harbor_admin` by default) becomes one with Keycloak's own, and its members become Harbor admins.
 
 The CronJob accepts only these two attributes. It deletes no group because of a mapper that goes by any other one, and logs the mapper and the attribute. When the realm also has a mapper that goes by one of these two, the CronJob syncs the groups of both, so that it takes none for gone while a server has it.
 
-After a change from `cn`, Keycloak makes the groups again under their new names, without grants. Assign the grants again, and delete the old groups by hand, but not the Harbor admin group. The CronJob leaves the old groups alone. After a change from an identifier to `cn`, the groups named by the identifier are no longer in use either, and the CronJob deletes them after 30 days when another mapper goes by an identifier and brings the same attributes.
+After a change from `cn`, Keycloak makes the groups again under their new names, without the access of the old ones. Give it to them again, and delete the old groups by hand, but not the Harbor admin group. The CronJob leaves the old groups alone. After a change from an identifier to `cn`, the groups named by the identifier are no longer in use either, and the CronJob deletes them after 30 days when another mapper goes by an identifier and brings the same attributes.
 
 Turn **Preserve Group Inheritance** of the group mapper off, and keep its **Groups Path** at `/`. The CronJob reads only the top level of Keycloak's groups, so it never marks or deletes a group inside another one.
 
@@ -141,7 +123,6 @@ The usual reasons:
 - **The client is not ready, and the admin cannot log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in or lacks a role or the client scope, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.
-- **The service account of the dashboard client lacks a role.** Once fine-grained admin permissions are on, Keycloak refuses the setup client when it gives a role of `realm-management`. The Job gives the roles before it turns them on, so this happens only where they were on before the first run, or where someone took a role away since. Log in to the admin console as Keycloak's admin, and give the roles by hand: **Clients** > the dashboard client > **Service account roles** > **Assign role** > **Client roles**.
 
 After fixing the cause, run the upgrade again.
 
@@ -212,21 +193,16 @@ Set `keycloakSetup.enabled: false` for a Keycloak you manage yourself, and make 
 
 1. **Clients** > the dashboard client (`otterscale-dashboard`) > **Client scopes** > `otterscale-dashboard-dedicated` > `roles-mapper`: set **Client ID** to the dashboard client, and save.
 2. In the same client, **Client scopes** > **Add client scope**: check `kc-admin-api`, **Add** > **Default**.
-3. In the same client, **Service account roles** > **Assign role** > **Client roles**: check `query-clients` and `view-users` of `realm-management`, **Assign**.
-4. **Realm settings** > **General**: turn **Admin Permissions** on, and save.
-5. **Permissions** > **Policies**: add the policies `otterscale-platform-admin` (type role, the dashboard client's `admin`, **Fetch Roles** on), `otterscale-dashboard-service-account` (type user, `service-account-otterscale-dashboard`), and `otterscale-dashboard-viewer` (type aggregated, both of these, decision strategy **Affirmative**).
-6. **Permissions**: add the permissions of [Who may manage grants in Keycloak](#who-may-manage-grants-in-keycloak).
 
 With Harbor, also:
 
-7. In the dashboard client's dedicated scope, **Add mapper** > **By configuration** > **User Client Role**: name `harbor-roles-mapper`, **Client ID** the dashboard client, **Token Claim Name** `harbor_roles`, **Claim JSON Type** `String`, **Multivalued** on, **Add to access token** and **Add to token introspection** on, **Add to ID token**, **Add to userinfo** and **Add to lightweight access token** off.
-8. **Clients** > the Harbor client (`otterscale-harbor`) > **Client scopes** > `otterscale-harbor-dedicated`: add the same mapper, but with **Add to ID token** and **Add to userinfo** on too.
-9. **Clients** > the dashboard client > **Roles** > **Create role**: the value of `harborOIDC.adminGroup`.
-10. **Groups** > the group of that name > **Role mapping** > **Assign role** > **Client roles**: the role of step 9.
+3. In the dashboard client's dedicated scope, **Add mapper** > **By configuration** > **User Client Role**: name `harbor-roles-mapper`, **Client ID** the dashboard client, **Token Claim Name** `harbor_roles`, **Claim JSON Type** `String`, **Multivalued** on, **Add to access token** and **Add to token introspection** on, **Add to ID token**, **Add to userinfo** and **Add to lightweight access token** off.
+4. **Clients** > the Harbor client (`otterscale-harbor`) > **Client scopes** > `otterscale-harbor-dedicated`: add the same mapper, but with **Add to ID token** and **Add to userinfo** on too.
+5. **Clients** > the dashboard client > **Roles** > **Create role**: the value of `harborOIDC.adminGroup`.
+6. **Groups** > the group of that name > **Role mapping** > **Assign role** > **Client roles**: the role of step 5.
+7. On a realm from an earlier chart, in the Harbor client's dedicated scope: delete `groups-mapper`.
 
-11. On a realm from an earlier chart, in the Harbor client's dedicated scope: delete `groups-mapper`.
-
-`files/keycloak-realm.json` has the exact values, and `templates/keycloak-setup-job.yaml` those of steps 4 to 6.
+`files/keycloak-realm.json` has the exact values.
 
 Without the Job, the chart neither puts the client `otterscale-keycloak-setup` in a new realm nor makes its Secret. Where the Job ran before, the realm keeps the client, which holds `manage-realm`, and the cluster keeps its Secret `<release>-keycloak-setup-client-secret`: delete the client in **Clients**, and then the Secret, if nothing else uses them.
 
@@ -239,8 +215,6 @@ The first run on a realm from an earlier chart adds the client `otterscale-keycl
 - Members of the Harbor admin group are Harbor admins also when they use Harbor through the dashboard. Before, they were Harbor admins only when they logged in to Harbor directly.
 - The dashboard client gets the default client scope `kc-admin-api`, if it lacks it, as on a realm from before Keycloak 26.8.2, or has it as an optional one. Without it, Keycloak 26.8.2 lets the dashboard list no users in workspace members, cluster role bindings and cluster import.
 - Where the realm has an AD or LDAP server whose group mapper names groups by `objectGUID` or `entryUUID`, a CronJob deletes its groups that have been missing for 30 days. It deletes none because of any other mapper, such as one with `cn`, Keycloak's default. See [Groups gone from the directory](#groups-gone-from-the-directory).
-- Holders of the dashboard client's `admin` role can manage that client, its roles and all groups in Keycloak, and nothing else there. The dashboard client's service account can view that client. See [Who may manage grants in Keycloak](#who-may-manage-grants-in-keycloak).
-- With the admin permissions on, Keycloak lets only an admin with the role `realm-admin`, or an admin of the master realm, assign roles of `realm-management`. An admin of the realm with only `manage-users`, who could assign some of them before, gets a 403.
 
 Users get the new claims at their next token, within the access token lifespan (5 minutes by default). Harbor reads its OIDC settings only at startup; the upgrade restarts harbor-core.
 

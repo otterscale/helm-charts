@@ -8,7 +8,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from fake_kcadm import AUTHZ, HANG_SECONDS  # noqa: E402
+from fake_kcadm import HANG_SECONDS  # noqa: E402
 from keycloak_script import http_answers, realm_state, run_script  # noqa: E402
 from render import (  # noqa: E402
     container, find, keycloak_client, keycloak_realm, render, render_otterscale, run, template,
@@ -69,29 +69,10 @@ def check_no_job_without_keycloak():
 KEYCLOAK_SETUP_NO_GROUPS_MAPPER = ("no-mapper", HARBOR, "groups-mapper", "oidc-group-membership-mapper")
 
 
-def keycloak_setup_admin_permissions(dashboard):
-    return [
-        ("service-account-roles", dashboard, KEYCLOAK_SETUP_REALM_MANAGEMENT, "query-clients", "view-users"),
-        ("admin-permissions",),
-        ("policy", "role", "otterscale-platform-admin", f"roles={dashboard}/admin"),
-        ("policy", "user", "otterscale-dashboard-service-account", f"users={dashboard}"),
-        ("policy", "aggregate", "otterscale-dashboard-viewer", "decisionStrategy=AFFIRMATIVE",
-         "policies=otterscale-dashboard-service-account,otterscale-platform-admin"),
-        ("permission", "scope", "otterscale-dashboard-client-view", "resourceType=Clients",
-         f"resources={dashboard}", "scopes=view", "policies=otterscale-dashboard-viewer"),
-        ("permission", "scope", "otterscale-dashboard-client-manage", "resourceType=Clients",
-         f"resources={dashboard}", "scopes=manage,map-roles", "policies=otterscale-platform-admin"),
-        ("permission", "scope", "otterscale-groups-manage", "resourceType=Groups",
-         "resources=Groups", "scopes=manage,view", "policies=otterscale-platform-admin"),
-    ]
-
-
 def check_plan_is_the_realm_settings():
     d = render_otterscale()
     plan = keycloak_setup_plan(d)
-    last = [*keycloak_setup_admin_permissions(DASHBOARD), KEYCLOAK_SETUP_NO_GROUPS_MAPPER]
-    assert plan[-len(last):] == last, plan
-    plan = plan[:-len(last)]
+    assert plan.pop() == KEYCLOAK_SETUP_NO_GROUPS_MAPPER, plan
     assert [s[:3] for s in plan] == [
         ("mapper", DASHBOARD, "roles-mapper"),
         ("mapper", DASHBOARD, "harbor-roles-mapper"),
@@ -110,9 +91,7 @@ def check_plan_is_the_realm_settings():
 
 def check_plan_follows_the_dashboard_client():
     plan = keycloak_setup_plan(render_otterscale("--set", "keycloakRealm.clients.dashboard.id=hub"))
-    last = [*keycloak_setup_admin_permissions("hub"), KEYCLOAK_SETUP_NO_GROUPS_MAPPER]
-    assert plan[-len(last):] == last, plan
-    plan = plan[:-len(last)]
+    assert plan.pop() == KEYCLOAK_SETUP_NO_GROUPS_MAPPER, plan
     assert [s[:3] for s in plan] == [
         ("mapper", "hub", "roles-mapper"),
         ("mapper", "hub", "harbor-roles-mapper"),
@@ -135,9 +114,7 @@ def check_plan_follows_the_admin_group():
 
 def check_plan_without_harbor_has_no_harbor_settings():
     plan = keycloak_setup_plan(render_otterscale("--set", "harbor.enabled=false"))
-    last = keycloak_setup_admin_permissions(DASHBOARD)
-    assert plan[-len(last):] == last, plan
-    assert [s[:3] for s in plan[:-len(last)]] == [
+    assert [s[:3] for s in plan] == [
         ("mapper", DASHBOARD, "roles-mapper"),
         ("admin-api-scope", DASHBOARD),
         ("admin-api-scope", KEYCLOAK_SETUP_CLIENT),
@@ -159,7 +136,7 @@ def check_nobody_gets_a_role_that_reads_every_client():
     realm = keycloak_realm(d, RELEASE)
     roles = {u["username"]: u.get("clientRoles", {}).get(KEYCLOAK_SETUP_REALM_MANAGEMENT) for u in realm["users"]}
     assert roles.pop(f"service-account-{KEYCLOAK_SETUP_CLIENT}") == KEYCLOAK_SETUP_CLIENT_ROLES, roles
-    assert roles == {"admin": None, f"service-account-{DASHBOARD}": ["query-clients", "view-users"]}, roles
+    assert roles == {"admin": None, f"service-account-{DASHBOARD}": ["view-users"]}, roles
     assert not [r for r in realm["roles"]["client"][DASHBOARD] if r["composite"]], realm["roles"]
 
 
@@ -417,7 +394,7 @@ def keycloak_setup_run(state, *statuses, **env):
 
 
 def keycloak_setup_older_realm():
-    """A realm from before the dashboard client's roles were grants, where the
+    """A realm from before the dashboard client's roles made Harbor admins, where the
     dashboard client has the admin API scope as an optional one."""
     state = realm_state(DOCS, RELEASE)
     setup, dashboard = f"clients/id-{KEYCLOAK_SETUP_CLIENT}", f"clients/id-{DASHBOARD}"
@@ -436,8 +413,6 @@ def keycloak_setup_older_realm():
     state[f"{dashboard}/optional-client-scopes"].append(scope)
     state[f"{dashboard}/roles"] = [r for r in state[f"{dashboard}/roles"] if r["name"] == "admin"]
     state[f"groups/id-harbor_admin/role-mappings/clients/id-{DASHBOARD}"] = []
-    state[f"users/id-service-account-{DASHBOARD}/role-mappings/clients/id-{KEYCLOAK_SETUP_REALM_MANAGEMENT}"] = [
-        {"id": "id-view-users", "name": "view-users"}]
     return state
 
 
@@ -458,22 +433,10 @@ def check_script_sets_up_a_new_realm_once():
         "group /harbor_admin: already holds role harbor_admin of client otterscale-dashboard",
         "client otterscale-dashboard: already has default client scope kc-admin-api",
         "client otterscale-keycloak-setup: already has default client scope kc-admin-api",
-        "client otterscale-dashboard: its service account already has role query-clients of realm-management",
-        "client otterscale-dashboard: its service account already has role view-users of realm-management",
-        "turned on admin permissions",
-        "admin permissions: added policy otterscale-platform-admin",
-        "admin permissions: added policy otterscale-dashboard-service-account",
-        "admin permissions: added policy otterscale-dashboard-viewer",
-        "admin permissions: added permission otterscale-dashboard-client-view",
-        "admin permissions: added permission otterscale-dashboard-client-manage",
-        "admin permissions: added permission otterscale-groups-manage",
         "client otterscale-harbor: already has no mapper groups-mapper",
         "done: realm otterscale has every setting",
     ], (status, log)
-    assert len(changes) == 7, changes
-    status, log, changes, again = keycloak_setup_run(realm)
-    assert status == 0 and changes == [] and again == realm, (log, changes)
-    assert log[-1] == "done: realm otterscale has every setting", log
+    assert changes == [] and realm == realm_state(DOCS, RELEASE), changes
 
 
 def check_script_waits_for_keycloak_and_tries_again():
@@ -504,14 +467,6 @@ def check_script_brings_an_older_realm_to_the_same_settings():
         f"add-roles --gid id-harbor_admin --cclientid {DASHBOARD} --rolename harbor_admin",
         f"delete {dashboard}/optional-client-scopes/id-{KEYCLOAK_SETUP_ADMIN_API_SCOPE}",
         f"update {dashboard}/default-client-scopes/id-{KEYCLOAK_SETUP_ADMIN_API_SCOPE}",
-        f"add-roles --uid id-service-account-{DASHBOARD} {client} query-clients",
-        "update realms/otterscale",
-        f"create {AUTHZ}/policy/role",
-        f"create {AUTHZ}/policy/user",
-        f"create {AUTHZ}/policy/aggregate",
-        f"create {AUTHZ}/permission/scope",
-        f"create {AUTHZ}/permission/scope",
-        f"create {AUTHZ}/permission/scope",
         f"delete {harbor}/protocol-mappers/models/id-groups-mapper",
     ], changes
     assert keycloak_setup_sorted(realm) == keycloak_setup_sorted(REALM), realm
@@ -527,28 +482,6 @@ def check_script_makes_the_admin_group_when_the_realm_has_none():
         f"add-roles --gid id-harbor_admin --cclientid {DASHBOARD} --rolename harbor_admin",
     ], (log, changes)
     assert keycloak_setup_sorted(realm) == keycloak_setup_sorted(REALM), realm
-
-
-def check_script_leaves_a_policy_with_a_longer_name():
-    realm = json.loads(json.dumps(REALM))
-    realm[f"{AUTHZ}/policy"].append({"id": "id-own", "name": "otterscale-platform-admin-emea", "type": "role"})
-    status, log, changes, _ = keycloak_setup_run(realm)
-    assert status == 0 and changes == [], (log, changes)
-
-
-def check_script_puts_changed_admin_permissions_back():
-    realm = json.loads(json.dumps(REALM))
-    policies = {p["name"]: p for p in realm[f"{AUTHZ}/policy"]}
-    policies["otterscale-platform-admin"]["roles"] = [{"id": "id-harbor_admin", "required": False}]
-    policies["otterscale-dashboard-viewer"]["decisionStrategy"] = "UNANIMOUS"
-    realm[f"{AUTHZ}/policy/id-otterscale-dashboard-client-view/associatedPolicies"] = [{"name": "customers-own"}]
-    status, log, changes, realm = keycloak_setup_run(realm)
-    assert status == 0 and changes == [
-        f"update {AUTHZ}/policy/role/id-otterscale-platform-admin",
-        f"update {AUTHZ}/policy/aggregate/id-otterscale-dashboard-viewer",
-        f"update {AUTHZ}/permission/scope/id-otterscale-dashboard-client-view",
-    ], (log, changes)
-    assert realm == REALM, realm
 
 
 def check_script_repairs_its_client_as_the_admin():
@@ -583,13 +516,7 @@ def check_script_fails_with_the_reason_last():
         keycloak_setup_older_realm(), REFUSE=f"create clients/id-{HARBOR}/protocol-mappers")
     assert status == 1 and log[-1] == (
         'FAILED: step "add mapper harbor-roles-mapper to client otterscale-harbor" failed: HTTP 403 Forbidden'), log
-    assert not [c for c in changes if AUTHZ in c or "groups-mapper" in c], changes
-
-    # Keycloak refuses this to the setup client once admin permissions are on.
-    realm = json.loads(json.dumps(REALM))
-    realm[f"users/id-service-account-{DASHBOARD}/role-mappings/clients/id-{KEYCLOAK_SETUP_REALM_MANAGEMENT}"].pop()
-    status, log, changes, _ = keycloak_setup_run(realm)
-    assert status == 1 and changes == [] and log[-1].startswith("FAILED: ") and "Assign role" in log[-1], log
+    assert not [c for c in changes if "groups-mapper" in c], changes
 
 
 def check_script_says_what_keycloak_answered():
@@ -665,8 +592,7 @@ if __name__ == "__main__":
          check_job_names_what_the_steps_placeholders_stand_for, check_readme_steps_make_the_client_the_chart_expects,
          check_script_sets_up_a_new_realm_once, check_script_waits_for_keycloak_and_tries_again,
          check_script_brings_an_older_realm_to_the_same_settings,
-         check_script_makes_the_admin_group_when_the_realm_has_none, check_script_leaves_a_policy_with_a_longer_name,
-         check_script_puts_changed_admin_permissions_back, check_script_repairs_its_client_as_the_admin,
+         check_script_makes_the_admin_group_when_the_realm_has_none, check_script_repairs_its_client_as_the_admin,
          check_script_fails_with_the_reason_last, check_script_says_what_keycloak_answered,
          check_script_leaves_a_mapper_of_another_type, check_script_ends_by_itself_when_keycloak_hangs,
          check_script_prints_the_manual_steps_when_nobody_can_log_in])

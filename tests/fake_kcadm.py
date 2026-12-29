@@ -16,7 +16,6 @@ import signal
 import sys
 import time
 
-AUTHZ = "clients/id-admin-permissions/authz/resource-server"
 ADMIN_API_SCOPE = "kc-admin-api"
 HANG_SECONDS = 60
 
@@ -25,7 +24,7 @@ def options(args):
     words, opts = [], {}
     args = iter(args)
     for a in args:
-        if a in ("-i", "-o", "--merge", "--no-merge", "--noquotes"):
+        if a in ("-i", "-o", "--merge", "--noquotes"):
             opts[a] = True
         elif a.startswith("-"):
             opts.setdefault(a, []).append(next(args))
@@ -124,8 +123,6 @@ def body_of(opts):
     body = {}
     if "-f" in opts:
         body = json.load(sys.stdin if opts["-f"] == ["-"] else open(opts["-f"][0]))
-    if "-b" in opts:
-        body = json.loads(opts["-b"][0])
     for setting in opts.get("-s", []):
         set_field(body, setting)
     return body
@@ -155,9 +152,6 @@ def check_access(state, opts, verb, path):
     held = names(state, f"users/id-service-account-{who}/role-mappings/clients/id-realm-management")
     if path.startswith("clients") and "manage-clients" not in held:
         sys.exit("HTTP 403 Forbidden")
-    admin_permissions = [v["adminPermissionsEnabled"] for k, v in state.items() if k.startswith("realms/")]
-    if verb == "add-roles" and opts["--cclientid"] == ["realm-management"] and admin_permissions == ["true"]:
-        sys.exit("HTTP 403 Forbidden")
 
 
 def get(state, path, query):
@@ -171,16 +165,10 @@ def get(state, path, query):
         if key in query:
             found = [i for i in found if i[field] == query[key]]
     if "name" in query:
-        part = path == f"{AUTHZ}/policy"
-        found = [i for i in found if i["name"] == query["name"] or part and query["name"] in i["name"]]
+        found = [i for i in found if i["name"] == query["name"]]
     if path == "groups" and query.get("briefRepresentation") != "false":
         found = [{k: v for k, v in g.items() if k != "attributes"} for g in found]
     return found[:int(query.get("max", 10 if path.endswith("/children") else len(found)))]
-
-
-def put_policy(state, policy):
-    for field, link in (("policies", "associatedPolicies"), ("resources", "resources"), ("scopes", "scopes")):
-        state[f"{AUTHZ}/policy/{policy['id']}/{link}"] = [{"name": n} for n in policy.pop(field, [])]
 
 
 def sync(state, path):
@@ -211,12 +199,7 @@ def create(state, path, body):
         body = {"config": {}, **body}
     elif path.endswith("/protocol-mappers/models"):
         body = {"consentRequired": False, **body}
-    elif path.startswith(AUTHZ):
-        path, _, kind = path.rpartition("/")
-        body = {"type": kind, **body}
     body = {"id": f"id-{body['name']}", **body}
-    if path.startswith(AUTHZ):
-        put_policy(state, body)
     state.setdefault(path, []).append(body)
     return body["id"]
 
@@ -239,11 +222,6 @@ def update(state, path, opts):
     for key in opts.get("-d", []):
         parent, _, last = key.rpartition(".")
         del found[parent][last]
-    if path.startswith(AUTHZ):
-        put_policy(state, found)
-    if body.get("adminPermissionsEnabled") == "true" and f"{AUTHZ}/policy" not in state:
-        add_client(state, {"clientId": "admin-permissions"})
-        state[f"{AUTHZ}/policy"] = []
 
 
 def add_roles(state, opts):
@@ -273,10 +251,6 @@ def main():
         return log_in(state, opts)
     verb, path = words[0], words[1] if len(words) > 1 else ""
     check_access(state, opts, verb, path)
-    # An authorization policy, or a permission, which Keycloak keeps as a policy
-    # too, is read by its type and id.
-    path = re.sub(rf"^{AUTHZ}/(policy|permission)(/(role|user|aggregate|scope)(?=/|$))?",
-                  rf"{AUTHZ}/policy" + (r"\2" if verb == "create" else ""), path)
     out = None
     if verb == "get":
         out = get(state, path, dict(q.split("=", 1) for q in opts.get("-q", [])))

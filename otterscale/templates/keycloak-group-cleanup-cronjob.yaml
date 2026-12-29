@@ -1,5 +1,4 @@
-{{- $removalDays := include "otterscale.keycloakSetup.groupRemovalDays" . }}
-{{- if $removalDays }}
+{{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled .Values.keycloakSetup.groupCleanup.enabled }}
 {{- $deadline := 3600 }}
 apiVersion: batch/v1
 kind: CronJob
@@ -46,7 +45,7 @@ spec:
                 - name: KEYCLOAK_DEADLINE_SECONDS
                   value: {{ $deadline | quote }}
                 - name: GROUP_REMOVAL_DAYS
-                  value: {{ $removalDays | quote }}
+                  value: "30"
               terminationMessagePolicy: FallbackToLogsOnError
               securityContext:
                 allowPrivilegeEscalation: false

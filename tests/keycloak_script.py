@@ -27,7 +27,7 @@ def value_of(docs, kind, name, key):
 def realm_state(docs, release):
     """What Keycloak has after it imported the chart's realm file."""
     realm = keycloak_realm(docs, release)
-    state = {"realms/" + realm["realm"]: {"realm": realm["realm"], "adminPermissionsEnabled": False},
+    state = {"realms/" + realm["realm"]: {"realm": realm["realm"]},
              "admin password": value_of(docs, "Secret", f"{release}-keycloak-admin", "KC_BOOTSTRAP_ADMIN_PASSWORD"),
              "clients": [], "groups": [], "components": [], "directories": {},
              "client-scopes": [{"id": f"id-{s}", "name": s} for s in ("profile", ADMIN_API_SCOPE, "email")]}
