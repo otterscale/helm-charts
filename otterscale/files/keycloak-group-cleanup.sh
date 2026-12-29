@@ -187,9 +187,8 @@ judge() {
 		return
 	fi
 	if ! [[ $name =~ $IDENTIFIER ]]; then
-		# Someone renamed it in Keycloak, or a mapper with another attribute made
-		# it. This day never counts as missing: with a mistake in the name that
-		# repairs it, the group would be deleted at once.
+		# The day of the latest run, not of the first: with the first, a mistake in
+		# the name that repairs the group would have it deleted at once.
 		unidentified+=("$name")
 		[[ -n $other_names || $since == "[ \"$TODAY\" ]" ]] ||
 			change "mark $label: its name is no objectGUID or entryUUID, so the directory no longer gives it members" \

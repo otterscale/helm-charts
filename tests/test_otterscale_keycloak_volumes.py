@@ -28,7 +28,6 @@ def keycloak_truststore_volume(docs, keycloak):
 
 
 def check_truststore_secret_is_optional():
-    # Without optional the pod waits for the Secret and Keycloak never starts.
     for release, keycloak in ((RELEASE, f"{RELEASE}-keycloak"), ("keycloak-hub", "keycloak-hub")):
         secret = keycloak_truststore_volume(render(release, CHART, NS, *REQUIRED), keycloak)["secret"]
         assert secret == {"secretName": f"{keycloak}-truststore", "optional": True}, secret
@@ -61,11 +60,10 @@ def check_keycloak_gets_the_theme_and_the_plugin():
         assert mounts[f"{PROVIDERS}/{jar}"] == want, mounts
 
 
-def without(entry_of, key):
-    """The chart's own list without the entry that entry_of picks, as custom values that replace it."""
+def values_without_entry(matches, key):
     with open(os.path.join(CHART, "values.yaml")) as f:
         entries = yaml.safe_load(yaml.safe_load(f)["keycloak"][key])
-    left = [e for e in entries if not entry_of(e)]
+    left = [e for e in entries if not matches(e)]
     assert len(left) == len(entries) - 1, entries
     return ["--set-json", f"keycloak.{key}={json.dumps(yaml.safe_dump(left))}"]
 
@@ -74,7 +72,7 @@ def check_values_that_drop_the_plugin_are_refused():
     for key, dropped, says in (
             ("extraInitContainers", lambda e: e["name"] == "theme-provider", "ghcr.io/otterscale/keycloakify, 1.3.0"),
             ("extraVolumeMounts", lambda e: PLUGIN in e["mountPath"], f"must mount {PROVIDERS}/{PLUGIN}")):
-        r = template(RELEASE, CHART, NS, *REQUIRED, *without(dropped, key))
+        r = template(RELEASE, CHART, NS, *REQUIRED, *values_without_entry(dropped, key))
         assert r.returncode != 0 and f"keycloak.{key}" in r.stderr and says in r.stderr, (key, r.stderr[:500])
         assert "nobody has the access given to a group" in r.stderr, r.stderr[:500]
 

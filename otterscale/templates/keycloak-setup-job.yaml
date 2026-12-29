@@ -26,9 +26,8 @@ data:
   manual-steps.md: |
     {{- include "otterscale.keycloakSetup.manualSteps" . | nindent 4 }}
   plan.tsv: |
-    {{- /* In this order, Harbor's admins hold their role wherever the job
-    stops: they get it from the role before the group's name goes. What works
-    without the plugin comes before the job looks for it. */}}
+    {{- /* The order keeps Harbor's admins in their role wherever the job stops:
+    first what works without the plugin, and groups-mapper goes last. */}}
     {{- range $group := $realm.groups | default list }}
     {{- range $client, $roles := $group.clientRoles }}
     {{- range $role := $roles }}

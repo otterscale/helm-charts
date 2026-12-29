@@ -189,31 +189,20 @@ fromJson reports JSON that does not parse as a map with only an Error key.
 {{- end -}}
 
 {{- /*
-Harbor reads its groups only from a top-level claim. It reads this one before
-the setup job ran, or when it failed, so Harbor admins keep their role.
+Harbor reads its groups only from a top-level claim.
 */ -}}
 {{- define "otterscale.keycloak.groupsClaim" -}}
 groups
 {{- end -}}
 
-{{- /*
-The protocol mapper of the plugin in keycloak.extraInitContainers.
-*/ -}}
 {{- define "otterscale.keycloak.groupClaimMapper" -}}
 otterscale-group-claim-mapper
 {{- end -}}
 
-{{- /*
-Where the group cleanup syncs a copy of the directory's groups. Their members
-are in the copies too while it runs, so tokens leave this group out.
-*/ -}}
 {{- define "otterscale.keycloakSetup.checkGroup" -}}
 otterscale-group-check
 {{- end -}}
 
-{{- /*
-The lines of the setup job's plan for the realm's mappers of one type.
-*/ -}}
 {{- define "otterscale.keycloakSetup.mapperPlan" -}}
 {{- $lines := list -}}
 {{- range $client := .realm.clients -}}

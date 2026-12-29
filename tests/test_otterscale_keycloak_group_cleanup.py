@@ -117,8 +117,6 @@ def group(label, since=None, subgroups=0, name=None, **attributes):
 
 
 def realm(servers, groups, **config):
-    """The realm with the servers, whose settings are the ones that a run leaves
-    behind and the ones in config."""
     config = {"bindCredential": ["**********"], "editMode": ["READ_ONLY"],
               "removeInvalidUsersEnabled": ["false"], **config}
     config = {k: v for k, v in config.items() if v}
@@ -194,12 +192,10 @@ def check_marks_a_group_renamed_in_keycloak_but_never_deletes_it():
         assert '1 groups have the attributes of a directory\'s groups, but no objectGUID or entryUUID as their name: ' \
             '"The Team". They are marked with missing-since, but never deleted.' in log, log
         assert 'see "A group renamed in Keycloak" in the README.md' in log, log
-    # It has its identifier again, without or with a mistake in it.
     changes, log = cleanup(here, group("team", day(1)))
     assert changes == ["update groups/id-team -d attributes.missing-since"] and "it is back" in log, (changes, log)
     changes, log = cleanup(here, group("team", day(1), name=guid("mistake")))
     assert changes == [], (changes, log)
-    # Such a name can be right where a directory has groups with names.
     for other in (server("a", named_by="cn"), server("a", named_by="ipaUniqueID")):
         changes, log = cleanup({**here, "other": other}, renamed(None), renamed(day(90)), twin)
         assert changes == [], (changes, log)
@@ -282,7 +278,6 @@ def check_a_group_of_any_server_is_not_gone():
 
 
 def check_keeps_the_users_that_a_search_cannot_find():
-    # Keycloak deletes them where the setting is on, and where it is not there.
     off = 'update components/id-{} -s config."removeInvalidUsersEnabled"=["false"]'
     for value in (["true"], []):
         for servers in ({"a": server("here"), "b": server("x")},
@@ -307,7 +302,6 @@ def check_a_directory_that_refuses_the_setting_is_a_failure():
     changes, log = run_cleanup(state, status=1, REFUSE="update components/")
     assert changes == ["delete groups/id-gone"] and "FAILED" in log, (changes, log)
     assert 'failed to turn off "Remove invalid users during searches" of directory "ad"' in log and "403" in log, log
-    # Also when it looks at no group.
     state = realm({"ad": server("here", named_by="cn")}, [], removeInvalidUsersEnabled=["true"])
     changes, log = run_cleanup(state, status=1, REFUSE="update components/")
     assert changes == [] and "FAILED" in log and "done:" not in log, (changes, log)

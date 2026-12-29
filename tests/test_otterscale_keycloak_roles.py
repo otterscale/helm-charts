@@ -82,8 +82,6 @@ def check_harbor_groups_claim():
 
 
 def check_tokens_leave_out_the_group_of_the_cleanup():
-    # While the cleanup runs, each member of a directory group is also in a copy
-    # of that group below this one, whose ID means nothing.
     d = render_otterscale("--set", "harbor.enabled=false")
     plugin, = keycloak_roles_mappers(keycloak_client(keycloak_roles_realm(d), DASHBOARD), GROUPS_CLAIM)
     assert plugin["protocolMapper"] == PLUGIN, "group IDs are for the cluster too, so they need no Harbor"

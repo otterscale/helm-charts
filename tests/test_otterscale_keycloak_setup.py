@@ -71,8 +71,6 @@ KEYCLOAK_SETUP_NO_GROUPS_MAPPER = ("no-mapper", HARBOR, "groups-mapper", "oidc-g
 
 
 def check_plan_is_the_realm_settings():
-    # Harbor's admins must hold their role wherever the Job stops, so their
-    # group's name goes last, and what needs no plugin is not behind the plugin.
     d = render_otterscale()
     plan = keycloak_setup_plan(d)
     assert [s[:3] for s in plan] == [
@@ -420,8 +418,6 @@ def keycloak_setup_run(state, *statuses, docs=None, **env):
 
 
 def keycloak_setup_older_realm():
-    """A realm from before the dashboard client's roles made Harbor admins, where the
-    dashboard client has the admin API scope as an optional one."""
     state = realm_state(DOCS, RELEASE)
     setup, dashboard = f"clients/id-{KEYCLOAK_SETUP_CLIENT}", f"clients/id-{DASHBOARD}"
     state["clients"] = [c for c in state["clients"] if c["clientId"] != KEYCLOAK_SETUP_CLIENT]
@@ -505,7 +501,6 @@ def check_script_brings_an_older_realm_to_the_same_settings():
 
 
 def keycloak_setup_claim(state, client):
-    """The claim `groups` that a member of Harbor's admin group gets."""
     group, roles = "id-harbor_admin", f"groups/id-harbor_admin/role-mappings/clients/id-{DASHBOARD}"
     roles, claim = [r["name"] for r in state[roles]], []
     for mapper in state[f"clients/id-{client}/protocol-mappers/models"]:
@@ -542,7 +537,6 @@ def check_script_stops_without_the_plugin():
         assert word in log[-1], (word, log[-1])
     assert keycloak_setup_claim(realm, HARBOR) == ["harbor_admin", "harbor_admin"], realm
     assert not [c for c in changes if "group-claim-mapper" in c or "groups-mapper" in c], changes
-    # A realm that has every setting tells nobody that the plugin went.
     status, log, changes, _ = keycloak_setup_run({**REALM, "serverinfo": realm["serverinfo"]})
     assert status == 1 and changes == [] and "Keycloak runs without it" in log[-1], (log, changes)
 

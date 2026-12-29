@@ -57,11 +57,9 @@ def check_groups_list():
     assert groups["items"]["required"] == ["role", "subject"], groups["items"]
 
 
-def check_group_subject():
+def check_group_subject_takes_a_group_id_only():
     properties = groups_schema(docs())["items"]["properties"]
     assert sorted(properties) == ["name", "role", "subject"], sorted(properties)
-    # Nothing but this rule keeps a name out, which RBAC and Harbor would take
-    # for another group: the operator uses the subject as it is.
     subject = properties["subject"]
     assert subject["type"] == "string", subject
     pattern, = re.fullmatch(r"self\.matches\('(.+)'\)", *rules(subject)).groups()
@@ -105,5 +103,5 @@ def check_image_only_change_to_deployment():
 
 
 if __name__ == "__main__":
-    run([check_groups_list, check_group_subject, check_group_display_name, check_group_role,
+    run([check_groups_list, check_group_subject_takes_a_group_id_only, check_group_display_name, check_group_role,
          check_objects_as_generated, check_image_only_change_to_deployment])

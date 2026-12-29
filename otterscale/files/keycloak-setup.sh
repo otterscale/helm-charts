@@ -227,7 +227,6 @@ ensure_mapper() {
 	log "client $client: updated mapper $name"
 }
 
-# An upgrade may still be replacing a Keycloak that runs without the plugin.
 require_plugin() {
 	local plugin=$1 types waiting=''
 	while :; do

@@ -18,7 +18,6 @@ FAKE_KCADM = os.path.join(os.path.dirname(__file__), "fake_kcadm.py")
 
 PLUGIN = "otterscale-group-claim-mapper"
 MAPPER_TYPES = ("oidc-usermodel-client-role-mapper", PLUGIN, "oidc-hardcoded-claim-mapper")
-# Those of a new realm that the scripts ask for, or that write a claim they read.
 CLIENT_SCOPES = {"profile": [], ADMIN_API_SCOPE: [], "email": [],
                  "microprofile-jwt": [{"name": "groups", "protocolMapper": "oidc-usermodel-realm-role-mapper",
                                        "config": {"claim.name": "groups"}}]}
