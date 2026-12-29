@@ -33,6 +33,14 @@
     {{- fail "metrics.prometheusName must be set for an https metrics.prometheusURL: it is the Prometheus the agent is granted prometheuses/api on" }}
   {{- end }}
 {{- end }}
+{{- if .Values.clusterAdmin.enabled }}
+  {{- $id := "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}" }}
+  {{- range .Values.clusterAdmin.groups }}
+    {{- if or (regexMatch (printf "(?i)^oidc:%s$" $id) .) (not (regexMatch (printf "^(%s|oidc:.+)$" $id) .)) }}
+      {{- fail (printf "clusterAdmin.groups: %q must be the ID of a Keycloak group, a lowercase UUID without a prefix, or oidc:<client role> for a client role of the dashboard's Keycloak client. Kubernetes knows a Keycloak group by its ID only, so a name would give access to nobody, or to someone else" .) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
 {{- if .Values.clusterInfo.enabled }}
   {{- $address := .Values.clusterInfo.externalAddress }}
   {{- if not $address }}

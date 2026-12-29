@@ -52,10 +52,12 @@ metrics:
     name: prometheus-stack-kube-prom-prometheus-tls
 
 # Binds cluster-admin to the listed users and groups on THIS cluster. Both
-# empty = no binding. Each entry is the name Kubernetes sees: users are OIDC
-# subjects, groups are full group names, prefix included. A group is a client
-# role of the dashboard's Keycloak client, which the OtterScale server presents
-# as oidc:<client role>, so a client role ops-team is listed as oidc:ops-team.
+# empty = no binding. Each entry is the name Kubernetes sees. Users are OIDC
+# subjects. A group is the ID of a Keycloak group, as it is, such as
+# 3f2b8c1e-7a4d-4e9b-9c65-0d1e2f3a4b5c: Keycloak's admin console has it at the
+# end of the address of the group's page. The holders of a client role of the
+# dashboard's Keycloak client are a group too, listed as oidc:<client role>. The
+# render fails for anything else, such as the name of a Keycloak group.
 clusterAdmin:
   enabled: true
   users: []
