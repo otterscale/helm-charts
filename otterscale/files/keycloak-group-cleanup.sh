@@ -30,6 +30,7 @@ declare -A seen=()
 declare -A found=()
 declare -A lacks=()
 declare -a unidentified=()
+other_names=''
 compared=0
 checking=''
 late_sync=''
@@ -92,7 +93,7 @@ find_mappers() {
 			mapped=${BASH_REMATCH[5]//[[:space:]]/} mapper_name=${BASH_REMATCH[6]}
 			if ! [[ ${named_by,,} =~ ^(objectguid|entryuuid)$ ]]; then
 				log "directory $name: group mapper $mapper_name names groups by $named_by, but this job accepts only objectGUID and entryUUID as names that a directory never gives to another group, so it deletes no group because of this mapper; $README_SECTION"
-				mapped=''
+				mapped='' other_names=1
 			elif [[ -n $mapped ]]; then
 				brought+=("${mapped//,/ }")
 			else
@@ -186,7 +187,13 @@ judge() {
 		return
 	fi
 	if ! [[ $name =~ $IDENTIFIER ]]; then
+		# Someone renamed it in Keycloak, or a mapper with another attribute made
+		# it. This day never counts as missing: with a mistake in the name that
+		# repairs it, the group would be deleted at once.
 		unidentified+=("$name")
+		[[ -n $other_names || $since == "[ \"$TODAY\" ]" ]] ||
+			change "mark $label: its name is no objectGUID or entryUUID, so the directory no longer gives it members" \
+				update "groups/$id" -s "attributes.$MISSING=[\"$TODAY\"]"
 		return
 	fi
 	if ! [[ $since =~ ^\[\ \"([0-9]{4}-[0-9]{2}-[0-9]{2})\"\ \]$ ]] ||
@@ -238,7 +245,7 @@ first_of() {
 }
 
 report_unwatched() {
-	local name attribute names=()
+	local name attribute names=() left="left alone, since a directory has groups with such names"
 	for name in "${!seen[@]}"; do
 		# A mapper whose groups are not watched has no attributes here.
 		[[ ${seen[$name]} == , || -n ${found[$name]-} ]] || names+=("$name")
@@ -251,7 +258,9 @@ report_unwatched() {
 		log "${#names[@]} groups of the directories have no $attribute, so they look like Keycloak's own: $(first_of "${names[@]}"). Sync the groups if the attribute was added to Mapped Group Attributes since the last sync, or take it out if not every group has it"
 	done
 	if ((${#unidentified[@]} > 0)); then
-		log "${#unidentified[@]} groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name, so this job leaves them alone: $(first_of "${unidentified[@]}"); $README_SECTION"
+		[[ -n $other_names ]] ||
+			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak, or they are from before the group mapper went by the identifier"
+		log "${#unidentified[@]} groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name: $(first_of "${unidentified[@]}"). They are $left; $README_SECTION"
 	fi
 }
 

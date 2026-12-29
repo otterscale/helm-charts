@@ -91,7 +91,7 @@ Keycloak's group sync can delete the groups that an AD or LDAP server no longer 
 
 The CronJob accepts only these two attributes. It deletes no group because of a mapper that goes by any other one, and logs the mapper and the attribute. When the realm also has a mapper that goes by one of these two, the CronJob syncs the groups of both, so that it takes none for gone while a server has it.
 
-After a change from `cn`, Keycloak makes the groups again under their new names, without the access of the old ones. Give it to them again, and delete the old groups by hand, but not the Harbor admin group. The CronJob leaves the old groups alone. After a change from an identifier to `cn`, the groups named by the identifier are no longer in use either, and the CronJob deletes them after 30 days when another mapper goes by an identifier and brings the same attributes.
+After a change from `cn`, Keycloak makes the groups again under their new names, without the access of the old ones. Give it to them again, and delete the old groups by hand, but not the Harbor admin group. The CronJob marks the old groups as below, but never deletes them. After a change from an identifier to `cn`, the groups named by the identifier are no longer in use either, and the CronJob deletes them after 30 days when another mapper goes by an identifier and brings the same attributes.
 
 Turn **Preserve Group Inheritance** of the group mapper off, and keep its **Groups Path** at `/`. The CronJob reads only the top level of Keycloak's groups, so it never marks or deletes a group inside another one.
 
@@ -99,6 +99,7 @@ The CronJob runs once a day, as the setup client:
 
 - The first run that misses a group sets the group's attribute `missing-since` to that day, such as `2026-12-28` (UTC). The dashboard reads it. When the group is back, the next run removes the attribute.
 - A run changes no group when it cannot tell which ones are gone: when the server did not sync, when any of its groups failed to sync, or when it synced no group. With several servers, this holds for each of them, also for one whose mapper goes by another attribute, and a group is gone only when none of them has it. The log says why such a run changed no group.
+- When every group mapper goes by an identifier, a group with a server's attributes but another kind of name gets the attribute `missing-since` too, with the day of the latest run. The CronJob never deletes such a group. Usually [someone renamed it in Keycloak](#a-group-renamed-in-keycloak). The attribute goes away when the group has its old name again.
 - It takes a group for one of a server only when the group is at the top level, has an `objectGUID` or `entryUUID` as its name, and has every attribute in **Mapped Group Attributes** of a group mapper that goes by one of these two, such as `sAMAccountName,distinguishedName` for AD. It leaves all others alone, such as the Harbor admin group. It leaves the groups of a mapper without attributes in that field alone too, and the log says so.
 - Its log counts the groups that it does not watch, names the first few, and says why: they are not at the top level, lack one of those attributes, or have another kind of name.
 - It does not delete a group that has subgroups, and logs that it left the group.
@@ -117,6 +118,18 @@ kubectl -n <namespace> logs -f job/group-cleanup-now
 The Job stays for up to 3 days: the CronJob counts it among the runs it keeps, the last failed one and the last three that succeeded. To run it again before that, delete it first: `kubectl -n <namespace> delete job group-cleanup-now`.
 
 `keycloakSetup.groupCleanup.enabled: false` turns it off, and `keycloakSetup.groupCleanup.schedule` sets the time. Turning off the setup Job turns it off too.
+
+### A group renamed in Keycloak
+
+Rename a group in AD or LDAP, never in Keycloak. There, the name of a directory's group is its identifier, and renaming the group does not reach the directory. Keycloak then no longer knows the group, and makes a second one for the same directory group. The second one has another ID, so the members lose the access given to the first.
+
+To repair it, in the Keycloak admin console:
+
+1. **Groups**: find the second group. Its name is the identifier, and its attributes (`sAMAccountName` or `cn`, for example) are those of the renamed group. Copy its name.
+2. Delete the second group. Access that someone gave to it is lost, and has to be given to the first group again.
+3. Rename the first group to the name you copied. Its members have their access again at their next token.
+
+Do not add members to a directory's group in Keycloak either. Keycloak allows it, but the directory does not have them, so nobody sees there who has access.
 
 ### When it fails
 

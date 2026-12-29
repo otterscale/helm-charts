@@ -155,9 +155,12 @@ def cleanup(servers, *groups, **env):
     return run_cleanup(realm(servers, groups), **env)
 
 
+def mark(label):
+    return f'update groups/id-{label} -s attributes.missing-since=["{day(0)}"]'
+
+
 def check_marks_then_deletes_a_group_that_is_gone():
     here = {"ad": server("here")}
-    mark = lambda label: f'update groups/id-{label} -s attributes.missing-since=["{day(0)}"]'
     for groups, want in [
         ([group("here"), group("gone")], [mark("gone")]),
         ([group("gone", day(29))], []),
@@ -181,6 +184,29 @@ def check_leaves_keycloaks_own_groups_alone():
     assert changes == [] and "brings no attributes along" in log, (changes, log)
 
 
+def check_marks_a_group_renamed_in_keycloak_but_never_deletes_it():
+    here = {"ad": server("team")}
+    renamed = lambda since: group("team", since, name="The Team")
+    twin = {**group("twin"), "name": guid("team"), "path": f"/{guid('team')}"}
+    for since, want in [(None, [mark("team")]), (day(1), [mark("team")]), (day(400), [mark("team")]), (day(0), [])]:
+        changes, log = cleanup(here, renamed(since), twin)
+        assert changes == want, (since, changes, log)
+        assert '1 groups have the attributes of a directory\'s groups, but no objectGUID or entryUUID as their name: ' \
+            '"The Team". They are marked with missing-since, but never deleted.' in log, log
+    # It has its identifier again, without or with a mistake in it.
+    changes, log = cleanup(here, group("team", day(1)))
+    assert changes == ["update groups/id-team -d attributes.missing-since"] and "it is back" in log, (changes, log)
+    changes, log = cleanup(here, group("team", day(1), name=guid("mistake")))
+    assert changes == [], (changes, log)
+    # Such a name can be right where a directory has groups with names.
+    for other in (server("a", named_by="cn"), server("a", named_by="ipaUniqueID")):
+        changes, log = cleanup({**here, "other": other}, renamed(None), renamed(day(90)), twin)
+        assert changes == [], (changes, log)
+        assert "They are left alone, since a directory has groups with such names" in log, log
+    changes, log = cleanup({"ad": server("team", answers=False)}, renamed(None))
+    assert changes == [], (changes, log)
+
+
 def check_deletes_no_group_because_of_a_mapper_with_another_attribute():
     named = [group(n, day(90), name=n) for n in ("team", "harbor-admins")]
     for named_by in ("cn", "", "sAMAccountName", "ipaUniqueID"):
@@ -193,7 +219,7 @@ def check_deletes_no_group_because_of_a_mapper_with_another_attribute():
     gone = group("gone", day(30), name=uuid_of("gone"))
     for named_by in ("entryUUID", "OBJECTGUID"):
         changes, log = cleanup({"ldap": server("here", named_by=named_by)}, gone, *named)
-        assert changes == ["delete groups/id-gone"], (named_by, changes, log)
+        assert changes == ["delete groups/id-gone", mark("team"), mark("harbor-admins")], (named_by, changes, log)
 
 
 def check_changes_nothing_when_a_server_cannot_be_read():
@@ -220,7 +246,7 @@ def check_logs_the_groups_it_does_not_watch():
     whole = dict(sAMAccountName=["a"], distinguishedName=["CN=a"], description=["a"])
     old = group("old", day(90), name="old", **whole)
     changes, log = cleanup({"ad": ad}, group("a", **whole), group("b"), group("gone", day(90)), old)
-    assert changes == [], (changes, log)
+    assert changes == [mark("old")], (changes, log)
     for start, name, end in [
         ("1 groups of the directories are not at the top level", guid("deep"), "Preserve Group Inheritance on"),
         ("1 groups of the directories have no description,", guid("b"), "Sync the groups"),
@@ -261,7 +287,8 @@ def check_keeps_the_users_that_a_search_cannot_find():
         for servers in ({"a": server("here"), "b": server("x")},
                         {"a": server(named_by="cn"), "b": server(answers=False)}):
             state = realm(servers, [group("here"), group("x")], removeInvalidUsersEnabled=value)
-            state["components"].append({"id": "id-other", "name": "other", "providerId": "kerberos", "parentId": "otterscale",
+            state["components"].append({"id": "id-other", "name": "other", "providerId": "kerberos",
+                                        "parentId": "otterscale",
                                         "providerType": "org.keycloak.storage.UserStorageProvider", "config": {}})
             want = copy.deepcopy(state["components"])
             want[0]["config"]["removeInvalidUsersEnabled"] = want[3]["config"]["removeInvalidUsersEnabled"] = ["false"]
@@ -361,6 +388,7 @@ if __name__ == "__main__":
          check_uses_the_setup_jobs_image_and_client_but_not_the_admin, check_can_write_to_tmp_only,
          check_name_fits_a_cronjob,
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
+         check_marks_a_group_renamed_in_keycloak_but_never_deletes_it,
          check_deletes_no_group_because_of_a_mapper_with_another_attribute,
          check_changes_nothing_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
          check_logs_the_groups_it_does_not_watch,
