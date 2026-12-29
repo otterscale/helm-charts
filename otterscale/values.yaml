@@ -215,6 +215,8 @@ valkey:
 keycloak:
   enabled: true
   # keycloakSetup needs 26.8.2: the subchart's 26.8.1 has no kc-admin-api scope.
+  # Change it together with the keycloakify image in extraInitContainers, whose
+  # plugin is built for one Keycloak version and may not load in another.
   image:
     tag: "26.8.2"
   podLabels: {}
@@ -261,12 +263,15 @@ keycloak:
     - secretRef:
         name: {{ include "keycloak.fullname" . }}-admin
 
-  # cp's destination must match the theme subPath below.
+  # Copies the login theme and the plugin that puts group IDs in tokens. The file
+  # names must match the subPaths below. The render fails without the copy or the
+  # mount of the plugin, since Keycloak would start and let users log in, but
+  # nobody would have the access given to a group.
   extraInitContainers: |
     - name: theme-provider
-      image: ghcr.io/otterscale/keycloakify:1.2.7
+      image: ghcr.io/otterscale/keycloakify:1.3.0
       imagePullPolicy: IfNotPresent
-      command: ["cp", "/otterscale-theme.jar", "/otterscale-theme/otterscale-theme.jar"]
+      command: ["cp", "/otterscale-theme.jar", "/otterscale-group-claim-mapper.jar", "/otterscale-theme/"]
       volumeMounts:
         - name: theme-import-volume
           mountPath: /otterscale-theme
@@ -280,12 +285,16 @@ keycloak:
       mountPath: "/opt/keycloak/providers/otterscale-theme.jar"
       subPath: "otterscale-theme.jar"
       readOnly: true
+    - name: theme-import-volume
+      mountPath: "/opt/keycloak/providers/otterscale-group-claim-mapper.jar"
+      subPath: "otterscale-group-claim-mapper.jar"
+      readOnly: true
     - name: truststore
       mountPath: "/opt/keycloak/conf/truststores"
       readOnly: true
 
   # truststore: the CAs Keycloak trusts besides the public ones, such as the
-  # one of a customer's LDAPS server. Keycloak loads every file of that folder
+  # one of an LDAPS server. Keycloak loads every file of that folder
   # when it starts. Not a value, since an upgrade that brings its own values
   # would drop it: make the Secret by hand, see "Trusting a directory's CA" in
   # README.md. optional: without the Secret Keycloak starts with an empty
