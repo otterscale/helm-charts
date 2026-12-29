@@ -187,12 +187,12 @@ judge() {
 		return
 	fi
 	if ! [[ $name =~ $IDENTIFIER ]]; then
-		# The day of the latest run, not of the first: with the first, a mistake in
-		# the name that repairs the group would have it deleted at once.
+		# No day here: with a mistake in the name that repairs the group, the next
+		# run would take the day for the one since when the group is missing.
 		unidentified+=("$name")
-		[[ -n $other_names || $since == "[ \"$TODAY\" ]" ]] ||
+		[[ -n $other_names || $since == '[ "renamed" ]' ]] ||
 			change "mark $label: its name is no objectGUID or entryUUID, so the directory no longer gives it members" \
-				update "groups/$id" -s "attributes.$MISSING=[\"$TODAY\"]"
+				update "groups/$id" -s "attributes.$MISSING=[\"renamed\"]"
 		return
 	fi
 	if ! [[ $since =~ ^\[\ \"([0-9]{4}-[0-9]{2}-[0-9]{2})\"\ \]$ ]] ||
@@ -258,7 +258,7 @@ report_unwatched() {
 	done
 	if ((${#unidentified[@]} > 0)); then
 		[[ -n $other_names ]] ||
-			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak, or they are from before the group mapper went by the identifier; see \"A group renamed in Keycloak\" in the README.md of the otterscale chart"
+			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak (see \"A group renamed in Keycloak\" in the README.md of the otterscale chart), or a group mapper named groups by another attribute before (see \"Groups gone from the directory\" there). Never rename or delete the Harbor admin group"
 		log "${#unidentified[@]} groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name: $(first_of "${unidentified[@]}"). They are $left"
 	fi
 }

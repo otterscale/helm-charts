@@ -473,6 +473,9 @@ def check_script_waits_for_keycloak_and_tries_again():
         realm_state(DOCS, RELEASE), REFUSE_ONCE=request, KEYCLOAK_WAIT_SECONDS="60")
     assert status == 0 and realm == REALM, log
     assert len([line for line in log if line.startswith("attempt 1 of 3: ") and "403" in line]) == 1, log
+    status, log, _, _ = keycloak_setup_run(
+        realm_state(DOCS, RELEASE), 200, 503, REFUSE_ONCE="get serverinfo", KEYCLOAK_WAIT_SECONDS="8")
+    assert status == 1 and "HTTP 503, not 200" in log[-1], log
 
 
 def check_script_brings_an_older_realm_to_the_same_settings():
@@ -531,9 +534,9 @@ def check_script_stops_without_the_plugin():
     realm["serverinfo"] = [serverinfo(*(t for t in MAPPER_TYPES if t != PLUGIN))]
     status, log, changes, realm = keycloak_setup_run(realm)
     assert status == 1 and log[-1].startswith(f'FAILED: step "find plugin {PLUGIN} in Keycloak" failed: '), log
-    for word in ("nobody has the access given to a group", "Harbor admins keep their role", f"{PLUGIN}.jar",
+    for word in ("nobody has the access given to a group by its ID", "Harbor admins keep their role", f"{PLUGIN}.jar",
                  f"kubectl -n {NS} exec {RELEASE}-keycloak-0 -c keycloak -- ls -l /opt/keycloak/providers",
-                 "ghcr.io/otterscale/keycloakify, 1.3.0", keycloak_setup_env(DOCS)["KEYCLOAK_LOG_COMMAND"]["value"]):
+                 "ghcr.io/otterscale/keycloakify, 1.3.0"):
         assert word in log[-1], (word, log[-1])
     assert keycloak_setup_claim(realm, HARBOR) == ["harbor_admin", "harbor_admin"], realm
     assert not [c for c in changes if "group-claim-mapper" in c or "groups-mapper" in c], changes
@@ -571,14 +574,16 @@ def check_script_names_other_mappers_of_the_claim():
         {"id": "id-own", "name": "own groups", **names},
         {"id": "id-nested", "name": "nested", **names, "config": {"claim.name": "groups.all"}}]
     realm["client-scopes"] += [{"id": f"id-{s}", "name": s, "protocolMappers": [{"name": "of a scope", **names}]}
-                               for s in ("team", "unused")]
+                               for s in ("team", "asked", "unused")]
+    realm[f"clients/id-{HARBOR}/optional-client-scopes"].append({"id": "id-asked", "name": "asked"})
     realm[f"clients/id-{HARBOR}/default-client-scopes"].append({"id": "id-team", "name": "team"})
     status, log, changes, _ = keycloak_setup_run(realm)
     assert status == 0 and changes == [], (log, changes)
-    says = "alone, which writes claim groups too; Keycloak's plugin replaces what it writes"
-    assert log[-3:-1] == [
-        f'client {DASHBOARD}: left mapper "own groups" {says}',
-        f'client {HARBOR}: left mapper "of a scope" of its client scope "team" {says}'], log
+    says = "alone, which writes claim groups too. Remove it if it writes names of groups: "
+    assert [line.split(says)[0] for line in log if says in line] == [
+        f'client {DASHBOARD}: left mapper "own groups" ',
+        f'client {HARBOR}: left mapper "of a scope" of its client scope "team" ',
+        f'client {HARBOR}: left mapper "of a scope" of its client scope "asked" '], log
 
 
 def check_script_makes_the_admin_group_when_the_realm_has_none():

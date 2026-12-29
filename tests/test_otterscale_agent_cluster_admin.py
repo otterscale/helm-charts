@@ -60,7 +60,8 @@ def check_a_client_role_is_a_group_too():
 
 
 def check_refuses_what_is_no_group_id():
-    for name in ("ops-team", "system:authenticated", "oidc:", "", GROUP.upper(), f"{GROUP}x", f"oidc:{GROUP}"):
+    for name in ("ops-team", "system:authenticated", "oidc:", "", GROUP.upper(), f"{GROUP}x", f"oidc:{GROUP}",
+                 f"oidc:{GROUP.upper()}"):
         extra = ["--set-string", f"clusterAdmin.groups[0]={GROUP}", "--set-string", f"clusterAdmin.groups[1]={name}"]
         r = template(RELEASE, CHART, NS, *REQUIRED, *extra)
         assert r.returncode != 0 and f'clusterAdmin.groups: "{name}" must be the ID' in r.stderr, (name, r.stderr[:300])

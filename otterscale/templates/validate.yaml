@@ -69,12 +69,12 @@
   {{- if not (contains "/opt/keycloak/conf/truststores" .Values.keycloak.extraVolumeMounts) }}
     {{- fail "keycloak.extraVolumeMounts must mount /opt/keycloak/conf/truststores: without it Keycloak never reads the CA of an AD or LDAP server, and its users cannot log in. Values that set keycloak.extraVolumeMounts and keycloak.extraVolumes replace this chart's lists: add the truststore entry of both, from the chart's values.yaml" }}
   {{- end }}
-  {{- $plugin := "otterscale-group-claim-mapper.jar" }}
+  {{- $plugin := printf "%s.jar" (include "otterscale.keycloak.groupClaimMapper" .) }}
   {{- if not (contains $plugin .Values.keycloak.extraInitContainers) }}
-    {{- fail (printf "keycloak.extraInitContainers must copy %s from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later: without this plugin Keycloak starts and users log in, but nobody has the access given to a group. Values that set keycloak.extraInitContainers replace this chart's list: take the theme-provider entry from the chart's values.yaml" $plugin) }}
+    {{- fail (printf "keycloak.extraInitContainers must copy %s from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later: without this plugin Keycloak starts and users log in, but nobody has the access given to a group by its ID. Values that set keycloak.extraInitContainers replace this chart's list: take the theme-provider entry from the chart's values.yaml" $plugin) }}
   {{- end }}
   {{- if not (contains (printf "/opt/keycloak/providers/%s" $plugin) .Values.keycloak.extraVolumeMounts) }}
-    {{- fail (printf "keycloak.extraVolumeMounts must mount /opt/keycloak/providers/%s: without this plugin Keycloak starts and users log in, but nobody has the access given to a group. Values that set keycloak.extraVolumeMounts replace this chart's list: add the entry with that mountPath from the chart's values.yaml" $plugin) }}
+    {{- fail (printf "keycloak.extraVolumeMounts must mount /opt/keycloak/providers/%s: without this plugin Keycloak starts and users log in, but nobody has the access given to a group by its ID. Values that set keycloak.extraVolumeMounts replace this chart's list: add the entry with that mountPath from the chart's values.yaml" $plugin) }}
   {{- end }}
 {{- end }}
 

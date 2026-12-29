@@ -186,16 +186,22 @@ def check_marks_a_group_renamed_in_keycloak_but_never_deletes_it():
     here = {"ad": server("team")}
     renamed = lambda since: group("team", since, name="The Team")
     twin = {**group("twin"), "name": guid("team"), "path": f"/{guid('team')}"}
-    for since, want in [(None, [mark("team")]), (day(1), [mark("team")]), (day(400), [mark("team")]), (day(0), [])]:
+    with open(os.path.join(CHART, "README.md")) as f:
+        readme = f.read()
+    for section in ("A group renamed in Keycloak", "Groups gone from the directory"):
+        assert f"\n### {section}\n" in readme, section
+    marked = 'update groups/id-team -s attributes.missing-since=["renamed"]'
+    for since, want in [(None, [marked]), (day(400), [marked]), ("renamed", [])]:
         changes, log = cleanup(here, renamed(since), twin)
         assert changes == want, (since, changes, log)
         assert '1 groups have the attributes of a directory\'s groups, but no objectGUID or entryUUID as their name: ' \
             '"The Team". They are marked with missing-since, but never deleted.' in log, log
-        assert 'see "A group renamed in Keycloak" in the README.md' in log, log
-    changes, log = cleanup(here, group("team", day(1)))
+        for section in ("A group renamed in Keycloak", "Groups gone from the directory"):
+            assert f'see "{section}"' in log, log
+    changes, log = cleanup(here, group("team", "renamed"))
     assert changes == ["update groups/id-team -d attributes.missing-since"] and "it is back" in log, (changes, log)
-    changes, log = cleanup(here, group("team", day(1), name=guid("mistake")))
-    assert changes == [], (changes, log)
+    changes, log = cleanup(here, group("team", "renamed", name=guid("mistake")))
+    assert changes == [mark("team")], (changes, log)
     for other in (server("a", named_by="cn"), server("a", named_by="ipaUniqueID")):
         changes, log = cleanup({**here, "other": other}, renamed(None), renamed(day(90)), twin)
         assert changes == [], (changes, log)
@@ -216,10 +222,12 @@ def check_deletes_no_group_because_of_a_mapper_with_another_attribute():
     gone = group("gone", day(30), name=uuid_of("gone"))
     for named_by in ("entryUUID", "OBJECTGUID"):
         changes, log = cleanup({"ldap": server("here", named_by=named_by)}, gone, *named)
-        assert changes == ["delete groups/id-gone", mark("team"), mark("harbor-admins")], (named_by, changes, log)
+        assert changes == [
+            "delete groups/id-gone", *(f'update groups/id-{n} -s attributes.missing-since=["renamed"]'
+                                       for n in ("team", "harbor-admins"))], (named_by, changes, log)
 
 
-def check_changes_nothing_when_a_server_cannot_be_read():
+def check_changes_no_group_when_a_server_cannot_be_read():
     gone = group("gone", day(90)), group("here", day(90))
     for bad in (server("here", answers=False), server("here", failed=1), server(), server("here", added=5)):
         for servers in ({"bad": bad}, {"good": server("here"), "bad": bad}):
@@ -243,7 +251,7 @@ def check_logs_the_groups_it_does_not_watch():
     whole = dict(sAMAccountName=["a"], distinguishedName=["CN=a"], description=["a"])
     old = group("old", day(90), name="old", **whole)
     changes, log = cleanup({"ad": ad}, group("a", **whole), group("b"), group("gone", day(90)), old)
-    assert changes == [mark("old")], (changes, log)
+    assert changes == ['update groups/id-old -s attributes.missing-since=["renamed"]'], (changes, log)
     for start, name, end in [
         ("1 groups of the directories are not at the top level", guid("deep"), "Preserve Group Inheritance on"),
         ("1 groups of the directories have no description,", guid("b"), "Sync the groups"),
@@ -385,7 +393,7 @@ if __name__ == "__main__":
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
          check_marks_a_group_renamed_in_keycloak_but_never_deletes_it,
          check_deletes_no_group_because_of_a_mapper_with_another_attribute,
-         check_changes_nothing_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
+         check_changes_no_group_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
          check_logs_the_groups_it_does_not_watch,
          check_does_not_report_the_groups_of_a_mapper_it_does_not_watch, check_a_group_of_any_server_is_not_gone,
          check_keeps_the_users_that_a_search_cannot_find, check_a_directory_that_refuses_the_setting_is_a_failure,

@@ -6,6 +6,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+from keycloak_script import PLUGIN  # noqa: E402
 from render import (  # noqa: E402
     container, find, render, render_otterscale, run, template,
     OTTERSCALE_CHART as CHART, OTTERSCALE_NAMESPACE as NS, OTTERSCALE_RELEASE as RELEASE,
@@ -15,7 +16,7 @@ from render import (  # noqa: E402
 TRUSTSTORES = "/opt/keycloak/conf/truststores"
 PROVIDERS = "/opt/keycloak/providers"
 THEME = "otterscale-theme.jar"
-PLUGIN = "otterscale-group-claim-mapper.jar"
+PLUGIN_JAR = f"{PLUGIN}.jar"
 
 
 def keycloak_truststore_volume(docs, keycloak):
@@ -50,12 +51,12 @@ def check_keycloak_gets_the_theme_and_the_plugin():
     assert repository == "ghcr.io/otterscale/keycloakify", copy["image"]
     assert tuple(int(n) for n in tag.split(".")) >= (1, 3, 0), "an earlier image has no plugin"
     command, *files, folder = copy["command"]
-    assert command == "cp" and files == [f"/{THEME}", f"/{PLUGIN}"] and folder.endswith("/"), copy["command"]
+    assert command == "cp" and files == [f"/{THEME}", f"/{PLUGIN_JAR}"] and folder.endswith("/"), copy["command"]
     copied = [m["name"] for m in copy["volumeMounts"] if f"{m['mountPath']}/" == folder]
     volume = [v for v in pod["volumes"] if [v["name"]] == copied]
     assert len(volume) == 1 and "emptyDir" in volume[0], (copied, pod["volumes"])
     mounts = {m["mountPath"]: m for m in container(pod, "keycloak")["volumeMounts"]}
-    for jar in (THEME, PLUGIN):
+    for jar in (THEME, PLUGIN_JAR):
         want = {"name": copied[0], "mountPath": f"{PROVIDERS}/{jar}", "subPath": jar, "readOnly": True}
         assert mounts[f"{PROVIDERS}/{jar}"] == want, mounts
 
@@ -71,10 +72,10 @@ def values_without_entry(matches, key):
 def check_values_that_drop_the_plugin_are_refused():
     for key, dropped, says in (
             ("extraInitContainers", lambda e: e["name"] == "theme-provider", "ghcr.io/otterscale/keycloakify, 1.3.0"),
-            ("extraVolumeMounts", lambda e: PLUGIN in e["mountPath"], f"must mount {PROVIDERS}/{PLUGIN}")):
+            ("extraVolumeMounts", lambda e: PLUGIN_JAR in e["mountPath"], f"must mount {PROVIDERS}/{PLUGIN_JAR}")):
         r = template(RELEASE, CHART, NS, *REQUIRED, *values_without_entry(dropped, key))
         assert r.returncode != 0 and f"keycloak.{key}" in r.stderr and says in r.stderr, (key, r.stderr[:500])
-        assert "nobody has the access given to a group" in r.stderr, r.stderr[:500]
+        assert "nobody has the access given to a group by its ID" in r.stderr, r.stderr[:500]
 
 
 def check_a_keycloak_outside_the_chart_needs_none_of_it():

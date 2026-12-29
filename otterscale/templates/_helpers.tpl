@@ -199,6 +199,9 @@ groups
 otterscale-group-claim-mapper
 {{- end -}}
 
+{{- /*
+The dashboard leaves the group of this name out of its lists.
+*/ -}}
 {{- define "otterscale.keycloakSetup.checkGroup" -}}
 otterscale-group-check
 {{- end -}}
@@ -237,7 +240,7 @@ realm-management
 
 {{- /*
 Without manage-clients it cannot find a client, without manage-users a
-group, and without manage-realm it cannot add or change a mapper.
+group, and without manage-realm it cannot change a mapper or an LDAP connection.
 */ -}}
 {{- define "otterscale.keycloakSetup.clientRoles" -}}
 manage-clients manage-realm manage-users

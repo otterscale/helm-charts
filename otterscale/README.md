@@ -82,13 +82,13 @@ Keycloak imports `files/keycloak-realm.json` only when the realm does not exist 
 - With `harbor.enabled`:
   - A `harbor-roles-mapper` on the dashboard client writes the dashboard client's roles to the claim `groups` of the access token and userinfo, and one on the Harbor client writes them to the ID token too. Harbor reads its groups from that claim. These two mappers are Keycloak's own, so Harbor admins keep their role where the `group-claim-mapper` does not work.
   - The dashboard client has a role named after `harborOIDC.adminGroup` (`harbor_admin` by default), and the top-level group of that name holds it. Holders of that role are Harbor admins.
-  - The Harbor client has no `groups-mapper`, which an earlier chart gave it. That mapper wrote the names of Keycloak groups to the same claim. The Job removes it last, so Harbor admins keep their role wherever the Job stops.
+  - The Harbor client has no `groups-mapper`, which an earlier chart gave it. That mapper wrote the names of Keycloak groups to the same claim. The Job removes it last.
 
 The Job makes these settings in an order in which Harbor admins hold their role wherever it stops, and the next run goes on from there. It checks each setting first and changes only what differs, so it changes nothing on a realm that already has them. It leaves everything else alone. It removes only two things: that `groups-mapper`, and `kc-admin-api` from a client's optional client scopes when it moves it to the default ones. It uses Keycloak's own image, and needs Keycloak 26.8.2 or later, which `keycloak.image.tag` sets by default: an earlier Keycloak has no `kc-admin-api` client scope, and the Job fails when it finds none.
 
 The Job logs in as a client of the realm made for it, `otterscale-keycloak-setup`, with the secret in the Secret `<release>-keycloak-setup-client-secret` (key `client-secret`). The chart generates that secret when it first makes the Secret, and keeps it after that. Helm does not delete the Secret: it stays through a rollback to a chart version without it, through turning `keycloakSetup.enabled` off, and after an uninstall, so that the secret keeps matching the client in Keycloak. Delete it by hand after an uninstall when the Keycloak is gone too. The client has a service account only, and needs:
 
-- these roles of `realm-management`: `manage-clients` to find the clients and add the role, `manage-users` to find or add the group and to delete [groups gone from the directory](#groups-gone-from-the-directory), both to give the group the role, and `manage-realm` to add or change mappers;
+- these roles of `realm-management`: `manage-clients` to find the clients and add the role, `manage-users` to find or add the group and to delete [groups gone from the directory](#groups-gone-from-the-directory), both to give the group the role, and `manage-realm` to add or change mappers and to turn off [**Remove invalid users during searches**](#groups-gone-from-the-directory);
 - the default client scope `kc-admin-api`, without which Keycloak 26.8.2 refuses the client's every Admin API request.
 
 Keycloak offers two ways to narrow this, and the chart uses neither. Letting client admins change mappers without `manage-realm` takes a realm setting, the mapper types client admins may change, and that setting holds for every client admin of the realm. Fine-grained admin permissions cannot limit adding groups to the one group the Job adds, and a holder of `manage-realm` can widen its own permissions again.
@@ -101,15 +101,17 @@ The Job stays until the next install or upgrade, and its log (see below) shows w
 
 The type of the mapper `group-claim-mapper` is a plugin, `otterscale-group-claim-mapper.jar`. An init container of Keycloak (`keycloak.extraInitContainers`) copies it from the image `ghcr.io/otterscale/keycloakify`, 1.3.0 or later, to `/opt/keycloak/providers`. The chart refuses to render when values of your own drop the copy or its mount.
 
-The plugin runs after all other mappers and replaces what they wrote to the claim. So a mapper that writes names to `groups` gives nobody access, not even with a group that is named after a role or after another group's ID. The Job leaves such a mapper alone and logs its name.
+The plugin runs after all other mappers and replaces what they wrote to the claim. It does not touch the ID token of the dashboard client, and the server reads no groups from an ID token.
 
-Without the plugin, users can log in and Harbor admins keep their role, but nobody has the access given to a group. The Job then waits for up to `keycloakSetup.waitSeconds`, because an upgrade may still be starting the Keycloak that has the plugin, and fails after that.
+Remove every mapper of your own that writes names of groups to `groups`. While Keycloak runs without the plugin, those names count: members of a group named like the Harbor admin group become Harbor admins, and members of one named like another group's ID get that group's access. The Job leaves such mappers alone and logs their names.
+
+Without the plugin, users can log in and Harbor admins keep their role, but nobody has the access given to a group by its ID. The Job then waits for up to `keycloakSetup.waitSeconds`, because an upgrade may still be starting the Keycloak that has the plugin, and fails after that.
 
 Each group adds about 52 bytes to a token. Keep users in at most 100 groups, counting the groups that these are in, or web servers may refuse their requests for being too large.
 
 ### Groups gone from the directory
 
-Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). Otherwise one sync that cannot read the groups takes away all the access given to them. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, once 30 days have passed since the first run that missed them, and no run has found them since. Days on which it could not read the server count too.
+Keycloak's group sync can delete the groups that an AD or LDAP server no longer has, but leave that off (**Drop non-existing groups during sync** of the group mapper). [Connecting AD or LDAP](#connecting-ad-or-ldap) says why. The CronJob `<release>-keycloak-group-cleanup` deletes such groups instead, once 30 days have passed since the first run that missed them, and no run has found them since. Days on which it could not read the server count too.
 
 **Group Name LDAP Attribute** of the group mapper must be an identifier that the server never gives to another group: `objectGUID` for AD, `entryUUID` for OpenLDAP. Keycloak knows a group by that value alone. With `cn`, Keycloak's default:
 
@@ -119,7 +121,7 @@ Keycloak's group sync can delete the groups that an AD or LDAP server no longer 
 
 The CronJob accepts only these two attributes. It deletes no group because of a mapper that goes by any other one, and logs the mapper and the attribute. When the realm also has a mapper that goes by one of these two, the CronJob syncs the groups of both, so that it takes none for gone while a server has it.
 
-After a change from `cn`, Keycloak makes the groups again under their new names, without the access of the old ones. Give it to them again, and delete the old groups by hand, but not the Harbor admin group. The CronJob marks the old groups as below, but never deletes them. After a change from an identifier to `cn`, the groups named by the identifier are no longer in use either, and the CronJob deletes them after 30 days when another mapper goes by an identifier and brings the same attributes.
+After a change from `cn`, Keycloak makes the groups again under their new names, without the access of the old ones. Give it to them again, and delete the old groups by hand, but not the Harbor admin group. The CronJob never deletes the old groups. It marks them as below, but only those that have the attributes in **Mapped Group Attributes**. After a change from an identifier to `cn`, the groups named by the identifier are no longer in use either, and the CronJob deletes them after 30 days when another mapper goes by an identifier and brings the same attributes.
 
 Turn **Preserve Group Inheritance** of the group mapper off, and keep its **Groups Path** at `/`. The CronJob reads only the top level of Keycloak's groups, so it never marks or deletes a group inside another one.
 
@@ -127,14 +129,14 @@ The CronJob runs once a day, as the setup client:
 
 - The first run that misses a group sets the group's attribute `missing-since` to that day, such as `2026-12-28` (UTC). The dashboard reads it. When the group is back, the next run removes the attribute.
 - A run changes no group when it cannot tell which ones are gone: when the server did not sync, when any of its groups failed to sync, or when it synced no group. With several servers, this holds for each of them, also for one whose mapper goes by another attribute, and a group is gone only when none of them has it. The log says why such a run changed no group.
-- When every group mapper goes by an identifier, a group with a server's attributes but another kind of name gets the attribute `missing-since` too, with the day of the latest run. The CronJob never deletes such a group. Usually [someone renamed it in Keycloak](#a-group-renamed-in-keycloak). The attribute goes away when the group has its old name again.
-- It takes a group for one of a server only when the group is at the top level, has an `objectGUID` or `entryUUID` as its name, and has every attribute in **Mapped Group Attributes** of a group mapper that goes by one of these two, such as `sAMAccountName,distinguishedName` for AD. It leaves all others alone, such as the Harbor admin group. It leaves the groups of a mapper without attributes in that field alone too, and the log says so.
+- When every group mapper goes by an identifier, a group with a server's attributes but another kind of name gets the attribute `missing-since` too, with the value `renamed`. The CronJob never deletes such a group. Usually [someone renamed it in Keycloak](#a-group-renamed-in-keycloak). The Harbor admin group gets the mark where a mapper with `cn` once joined a directory's group to it: keep its name as it is. The attribute goes away when the group has its old name again.
+- It deletes a group only when the group is at the top level, has an `objectGUID` or `entryUUID` as its name, and has every attribute in **Mapped Group Attributes** of a group mapper that goes by one of these two, such as `sAMAccountName,distinguishedName` for AD. Apart from the mark `renamed`, it leaves all others alone. It leaves the groups of a mapper without attributes in that field alone too, and the log says so.
 - Its log counts the groups that it does not watch, names the first few, and says why: they are not at the top level, lack one of those attributes, or have another kind of name.
 - It does not delete a group that has subgroups, and logs that it left the group.
 
 On each run, also one that changes no group, it turns off **Remove invalid users during searches** of every LDAP connection that has it on, and logs that. It is on by default in Keycloak, which then deletes the account of a user whom one search cannot find, such as while the server has a problem. The user gets a new account later, without the access given to the old one. With the setting off, Keycloak keeps the account, and the user cannot log in until the server has the user again. The run changes nothing else of the connection.
 
-It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left. When a sync does not end in time, the run leaves the group to the next run too, because Keycloak may still be syncing, and without the group it would sync into the top level. When Keycloak does not answer it, the run fails within an hour, and its log has the step. When Keycloak refuses the client, the setup Job of the next upgrade repairs it, as [Keycloak setup job](#keycloak-setup-job) says.
+It never connects to the AD or LDAP server itself. While it runs, the realm has a second group mapper and a top-level group, both named `otterscale-group-check`, where Keycloak syncs the current groups for it to compare. It removes both at the end, and the next run removes what a stopped run left. When a sync does not end in time, the run leaves the group to the next run too, because Keycloak may still be syncing, and without the group it would sync into the top level. At the moment that the run removes the group, a login may fail with an error. The next try works. Let the CronJob run when few people log in. When Keycloak does not answer it, the run fails within an hour, and its log has the step. When Keycloak refuses the client, the setup Job of the next upgrade repairs it, as [Keycloak setup job](#keycloak-setup-job) says.
 
 To run it now, and read what it did (Kubernetes allows a CronJob 52 characters, so the chart cuts a longer name: `kubectl -n <namespace> get cronjob` shows it):
 
@@ -171,12 +173,13 @@ kubectl -n otterscale-system logs job/otterscale-keycloak-setup
 
 The usual reasons:
 
-- **Keycloak is not ready** within `keycloakSetup.waitSeconds` (600 by default). The log says whether it did not answer, or answered with an error, whose reason is in Keycloak's own log. The Job waits for Keycloak, and tries again when Keycloak stops answering mid-run, as it does while an upgrade replaces its pod. The Job may run up to `waitSeconds` + 300 seconds (its `activeDeadlineSeconds`), 15 minutes by default. Give Helm a `--timeout` longer than that, or Helm gives up first and reports only a timeout: Helm's default, 5m, is shorter than the default `waitSeconds`.
+- **Keycloak is not ready** within `keycloakSetup.waitSeconds` (600 by default). The log says whether it did not answer, or answered with an error, whose reason is in Keycloak's own log. Keycloak does not start with a plugin that was built for another Keycloak version: use the `keycloak.image.tag` and the `keycloakify` image of the same chart version. The Job waits for Keycloak, and tries again when Keycloak stops answering mid-run, as it does while an upgrade replaces its pod. The Job may run up to `waitSeconds` + 300 seconds (its `activeDeadlineSeconds`), 15 minutes by default. Give Helm a `--timeout` longer than that, or Helm gives up first and reports only a timeout: Helm's default, 5m, is shorter than the default `waitSeconds`.
 - **Keycloak takes a request and does not answer it.** The Job gives each request 60 seconds, and stops by itself a minute before its `activeDeadlineSeconds`, so that its log has the step. When the log says that the job's own time ran out, all the steps together took too long, as when Keycloak was ready late. Upgrade again once Keycloak is ready. A Job that reaches its `activeDeadlineSeconds` anyway, such as when its image takes long to pull, loses its log, since Kubernetes deletes the pod. `kubectl -n <namespace> describe job <release>-keycloak-setup` then shows `DeadlineExceeded`.
 - **The client is not ready, and the admin cannot log in.** Keycloak takes `KC_BOOTSTRAP_ADMIN_PASSWORD` only when it first creates the admin user, so the admin login fails once that user's password was changed in Keycloak. The Job needs it only while the client cannot log in or lacks a role or the client scope, as on the first upgrade from a chart without the client. The log then prints the steps of [Making the setup client by hand](#making-the-setup-client-by-hand) before the reason.
 - **The realm or a client is missing.** For example, Harbor was turned on after the realm was created, so the realm has no Harbor client.
 - **A mapper of the same name is of another type.** The Job does not change the type of a mapper it did not create. Rename or remove that mapper.
-- **Keycloak runs without the plugin** of [the groups claim](#the-groups-claim). The log has the command that shows whether the file is there, and the one that shows Keycloak's own log, which says why a file that is there did not load. A plugin is built for one Keycloak version: use the `keycloak.image.tag` and the `keycloakify` image of the same chart version.
+- **Keycloak runs without the plugin** of [the groups claim](#the-groups-claim). The log has the command that shows whether the file is there. Keycloak's own log says nothing about it.
+- Adding `group-claim-mapper` fails with `ProtocolMapper provider not found`: a Keycloak without the plugin answered. That can happen with several `keycloak.replicas`, while they restart one after another. Upgrade again.
 
 After fixing the cause, run the upgrade again.
 
@@ -249,12 +252,12 @@ Set `keycloakSetup.enabled: false` for a Keycloak you manage yourself, and make 
 2. In the same client, **Client scopes** > **Add client scope**: check `kc-admin-api`, **Add** > **Default**.
 3. In the dashboard client's dedicated scope, **Add mapper** > **By configuration** > **Group IDs and Client Roles**: name `group-claim-mapper`, **Token Claim Name** `groups`, **Role client** the dashboard client, **Excluded group** `otterscale-group-check`, **Add to access token**, **Add to userinfo** and **Add to token introspection** on, **Add to ID token** and **Add to lightweight access token** off. A Keycloak that this chart does not install needs [the plugin](#the-groups-claim) first.
 
-With Harbor, also:
+With Harbor, also, in this order, which keeps Harbor admins in their role:
 
-4. In the dashboard client's dedicated scope, **Add mapper** > **By configuration** > **User Client Role**: name `harbor-roles-mapper`, **Client ID** the dashboard client, **Token Claim Name** `groups`, **Claim JSON Type** `String`, **Multivalued** on, **Add to access token**, **Add to userinfo** and **Add to token introspection** on, **Add to ID token** and **Add to lightweight access token** off.
-5. **Clients** > the Harbor client (`otterscale-harbor`) > **Client scopes** > `otterscale-harbor-dedicated`: add the same two mappers, but with **Add to ID token** on too.
-6. **Clients** > the dashboard client > **Roles** > **Create role**: the value of `harborOIDC.adminGroup`.
-7. **Groups** > the group of that name > **Role mapping** > **Assign role** > **Client roles**: the role of step 6.
+4. **Clients** > the dashboard client > **Roles** > **Create role**: the value of `harborOIDC.adminGroup`.
+5. **Groups** > the group of that name > **Role mapping** > **Assign role** > **Client roles**: the role of step 4.
+6. In the dashboard client's dedicated scope, **Add mapper** > **By configuration** > **User Client Role**: name `harbor-roles-mapper`, **Client ID** the dashboard client, **Token Claim Name** `groups`, **Claim JSON Type** `String`, **Multivalued** on, **Add to access token**, **Add to userinfo** and **Add to token introspection** on, **Add to ID token** and **Add to lightweight access token** off.
+7. **Clients** > the Harbor client (`otterscale-harbor`) > **Client scopes** > `otterscale-harbor-dedicated`: add the same two mappers, but with **Add to ID token** on too.
 8. On a realm from an earlier chart, in the Harbor client's dedicated scope: delete `groups-mapper`.
 
 `files/keycloak-realm.json` has the exact values.
@@ -278,7 +281,7 @@ Users get the new claims at their next token, within the access token lifespan (
 
 A binding to `oidc:<client role>` keeps working, where the role is one of the dashboard client. So give the group a role of the same name before the upgrade, and the binding works before, during and after it, and after a rollback too:
 
-1. List the bindings to such names, in each cluster. Leave out those whose name is a role of the dashboard client already:
+1. List the bindings to such names, in each cluster. Leave out those whose name is a role of the dashboard client that the group of that name has already. Where the role exists but the group does not have it, skip step 2:
 
    ```sh
    kubectl get clusterrolebindings,rolebindings -A -o json | jq -r '.items[] | . as $b | .subjects[]?

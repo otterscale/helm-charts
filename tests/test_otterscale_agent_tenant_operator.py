@@ -65,7 +65,7 @@ def check_group_subject_takes_a_group_id_only():
     pattern, = re.fullmatch(r"self\.matches\('(.+)'\)", *rules(subject)).groups()
     assert re.search(pattern, "3f2b8c1e-7a4d-4e9b-9c65-0d1e2f3a4b5c"), pattern
     for name in ("ops-team", "oidc:3f2b8c1e-7a4d-4e9b-9c65-0d1e2f3a4b5c", "3F2B8C1E-7A4D-4E9B-9C65-0D1E2F3A4B5C",
-                 "system:authenticated", ""):
+                 "3f2b8c1e-7a4d-4e9b-9c65-0d1e2f3a4b5cx", "system:authenticated", ""):
         assert not re.search(pattern, name), (pattern, name)
 
 
