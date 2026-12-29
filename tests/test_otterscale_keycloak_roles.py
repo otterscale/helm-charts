@@ -12,6 +12,7 @@ from render import (  # noqa: E402
 
 GROUPS_CLAIM = "groups"
 CLIENT_ROLE_MAPPER = "oidc-usermodel-client-role-mapper"
+PLUGIN = "otterscale-group-claim-mapper"
 # Harbor's own Secret values: on an upgrade its chart reads them back from the
 # cluster with lookup, and under helm template, which has no cluster to look
 # in, it generates them afresh. Pinning them stands in for that upgrade.
@@ -68,13 +69,27 @@ def check_harbor_groups_claim():
         }
         for client_id, flags in want.items():
             mappers = keycloak_roles_mappers(keycloak_client(realm, client_id), GROUPS_CLAIM)
-            assert len(mappers) == 1, (extra, client_id, mappers)
-            m = mappers[0]
+            m, plugin = sorted(mappers, key=lambda m: m["protocolMapper"] == PLUGIN)
+            assert plugin["protocolMapper"] == PLUGIN and plugin["name"] == "group-claim-mapper", plugin
+            assert plugin["config"].get("role.client") == dashboard, (extra, plugin)
+            assert plugin["config"].get("introspection.token.claim") == "true", (extra, plugin)
+            assert keycloak_roles_flags(plugin) == flags, (extra, client_id, plugin)
             assert m["protocolMapper"] == CLIENT_ROLE_MAPPER, m
             assert m["config"].get("usermodel.clientRoleMapping.clientId") == dashboard, (extra, m)
             assert m["config"].get("multivalued") == "true", m
             assert m["config"].get("jsonType.label") == "String", m
             assert keycloak_roles_flags(m) == flags, (extra, client_id, m)
+
+
+def check_tokens_leave_out_the_group_of_the_cleanup():
+    # While the cleanup runs, each member of a directory group is also in a copy
+    # of that group below this one, whose ID means nothing.
+    d = render_otterscale("--set", "harbor.enabled=false")
+    plugin, = keycloak_roles_mappers(keycloak_client(keycloak_roles_realm(d), DASHBOARD), GROUPS_CLAIM)
+    assert plugin["protocolMapper"] == PLUGIN, "group IDs are for the cluster too, so they need no Harbor"
+    job = find(d, "CronJob", f"{RELEASE}-keycloak-group-cleanup")["spec"]["jobTemplate"]["spec"]
+    env = {e["name"]: e.get("value") for e in job["template"]["spec"]["containers"][0]["env"]}
+    assert plugin["config"]["excluded.group"] == env["KEYCLOAK_CHECK_GROUP"] != "", (plugin, env)
 
 
 def check_tokens_have_no_names_of_keycloak_groups():
@@ -146,7 +161,8 @@ def check_without_harbor():
     d = render_otterscale("--set", "harbor.enabled=false")
     realm = keycloak_roles_realm(d)
     assert "harbor_admin" not in json.dumps(realm), "harbor_admin without Harbor"
-    assert not keycloak_roles_mappers(keycloak_client(realm, DASHBOARD), GROUPS_CLAIM), "roles for Harbor without Harbor"
+    kinds = [m["protocolMapper"] for m in keycloak_roles_mappers(keycloak_client(realm, DASHBOARD), GROUPS_CLAIM)]
+    assert kinds == [PLUGIN], "roles for Harbor without Harbor"
     job = find(d, "Job", f"{RELEASE}-keycloak-setup")["spec"]["template"]["spec"]["containers"][0]
     setup = [e["value"] for e in job["env"] if e["name"] == "KEYCLOAK_SETUP_CLIENT"]
     assert [c["clientId"] for c in realm["clients"]] == [DASHBOARD, *setup], realm["clients"]
@@ -157,6 +173,7 @@ def check_without_harbor():
 
 if __name__ == "__main__":
     run([check_roles_claim_takes_dashboard_roles_only, check_harbor_groups_claim,
-         check_tokens_have_no_names_of_keycloak_groups, check_harbor_admin_client_role,
+         check_tokens_leave_out_the_group_of_the_cleanup, check_tokens_have_no_names_of_keycloak_groups,
+         check_harbor_admin_client_role,
          check_admin_group_is_not_admin,
          check_harbor_reads_the_groups_claim, check_harbor_core_restarts_on_every_render, check_without_harbor])

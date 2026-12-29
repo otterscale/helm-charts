@@ -45,7 +45,7 @@ wait_for_keycloak() {
 	local answer
 	log "waiting for Keycloak at $KEYCLOAK_URL"
 	until answer=$(keycloak_answers); do
-		if ((SECONDS >= $1)); then
+		if ((SECONDS >= KEYCLOAK_WAIT_SECONDS)); then
 			fail "wait for Keycloak" "not ready within ${KEYCLOAK_WAIT_SECONDS}s (keycloakSetup.waitSeconds): $answer"
 		fi
 		sleep 5
@@ -227,6 +227,22 @@ ensure_mapper() {
 	log "client $client: updated mapper $name"
 }
 
+# An upgrade may still be replacing a Keycloak that runs without the plugin.
+require_plugin() {
+	local plugin=$1 types waiting=''
+	while :; do
+		types=$(must "read which plugins Keycloak has" kcadm get serverinfo \
+			--fields 'protocolMapperTypes(openid-connect(id))' --format csv --noquotes) || exit 1
+		[[ ,$types, == *",$plugin,"* ]] && break
+		((SECONDS < KEYCLOAK_WAIT_SECONDS)) || fail "find plugin $plugin in Keycloak" \
+			"Keycloak runs without it, so nobody has the access given to a group. Harbor admins keep their role. See if $plugin.jar is among the files of \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE exec $KEYCLOAK_SETUP_KEYCLOAK-0 -c keycloak -- ls -l /opt/keycloak/providers\". An init container copies it there from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later. If it is there, Keycloak's log says why it did not load: $KEYCLOAK_LOG_COMMAND. Then restart Keycloak and upgrade again"
+		[[ -n $waiting ]] || log "Keycloak has no plugin $plugin; looking again until ${KEYCLOAK_WAIT_SECONDS}s have passed (keycloakSetup.waitSeconds), since the upgrade may still be starting the Keycloak that has it"
+		waiting=1
+		sleep 5
+	done
+	log "Keycloak has plugin $plugin"
+}
+
 ensure_no_mapper() {
 	local client=$1 name=$2 type=$3 cid mappers row mapper_id='' other=''
 	cid=$(client_uuid "$client") || exit 1
@@ -249,6 +265,44 @@ ensure_no_mapper() {
 	must "remove mapper $name from client $client" realm_kcadm delete \
 		"clients/$cid/protocol-mappers/models/$mapper_id" >/dev/null || exit 1
 	log "client $client: removed mapper $name"
+}
+
+# Of Keycloak's JSON, which has one field on each line: the name of a client
+# scope is two spaces deep, and that of a mapper, also a client's own, is four.
+writers_of() {
+	local claim=$1 line scope='' mapper=''
+	while IFS= read -r line; do
+		line=${line%,}
+		case $line in
+		'  "name" : '*) scope=${line#*: } ;;
+		'    "name" : '*) mapper=${line#*: } ;;
+		"      \"claim.name\" : \"$claim\"") printf '%s\t%s\n' "$mapper" "$scope" ;;
+		esac
+	done
+}
+
+report_other_mappers() {
+	local client=$1 claim=$2 cid own scopes assigned known writers mapper scope
+	shift 2
+	known=$(printf '"%s"\n' "$@")
+	cid=$(client_uuid "$client") || exit 1
+	own=$(must "read the mappers of client $client" realm_kcadm get "clients/$cid" \
+		--fields 'defaultClientScopes,optionalClientScopes,protocolMappers(name,config(claim.name))') || exit 1
+	scopes=$(must "read the mappers of the client scopes" realm_kcadm get client-scopes \
+		--fields 'name,protocolMappers(name,config(claim.name))') || exit 1
+	assigned=$(grep -E '^  "(default|optional)ClientScopes" : ' <<<"$own")
+	writers=$(writers_of "$claim" <<<"$own"$'\n'"$scopes")
+	while IFS=$'\t' read -r mapper scope; do
+		if [[ -z $scope ]]; then
+			[[ -n $mapper ]] || continue
+			! grep -qxF "$mapper" <<<"$known" || continue
+		else
+			# Every realm has microprofile-jwt from Keycloak.
+			[[ $assigned == *"$scope"* && $scope != '"microprofile-jwt"' ]] || continue
+			mapper+=" of its client scope $scope"
+		fi
+		log "client $client: left mapper $mapper alone, which writes claim $claim too; Keycloak's plugin replaces what it writes"
+	done <<<"$writers"
 }
 
 ensure_group_role() {
@@ -290,12 +344,14 @@ ensure_admin_api_scope() {
 
 configure() {
 	local fields
-	wait_for_keycloak "$1"
+	wait_for_keycloak
 	login
 	while IFS=$'\t' read -r -a fields; do
 		case ${fields[0]-} in
 		mapper) ensure_mapper "${fields[@]:1}" ;;
+		plugin) require_plugin "${fields[@]:1}" ;;
 		no-mapper) ensure_no_mapper "${fields[@]:1}" ;;
+		other-mappers) report_other_mappers "${fields[@]:1}" ;;
 		group-role) ensure_group_role "${fields[@]:1}" ;;
 		admin-api-scope) ensure_admin_api_scope "${fields[@]:1}" ;;
 		'') ;;
@@ -306,16 +362,16 @@ configure() {
 
 # The reason comes last: the pod's termination message is the log's last lines.
 main() {
-	local deadline=$((SECONDS + KEYCLOAK_WAIT_SECONDS)) attempt
+	local attempt
 	trap 'rm -f "$ADMIN_KCADM_CONFIG"' EXIT
 	for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
 		rm -f "$ERROR_FILE" "$NO_LOGIN_FILE"
-		if (configure "$deadline"); then
+		if (configure); then
 			log "done: realm $KEYCLOAK_REALM has every setting"
 			exit 0
 		fi
 		[[ -s $ERROR_FILE ]] || printf 'stopped by an unexpected error, see the lines above\n' >"$ERROR_FILE"
-		((attempt < ATTEMPTS && SECONDS < deadline)) || break
+		((attempt < ATTEMPTS && SECONDS < KEYCLOAK_WAIT_SECONDS)) || break
 		log "attempt $attempt of $ATTEMPTS: $(<"$ERROR_FILE")"
 		sleep "$RETRY_SECONDS"
 	done

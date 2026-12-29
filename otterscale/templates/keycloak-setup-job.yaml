@@ -27,7 +27,8 @@ data:
     {{- include "otterscale.keycloakSetup.manualSteps" . | nindent 4 }}
   plan.tsv: |
     {{- /* In this order, Harbor's admins hold their role wherever the job
-    stops: they get it from the role before the group's name goes. */}}
+    stops: they get it from the role before the group's name goes. What works
+    without the plugin comes before the job looks for it. */}}
     {{- range $group := $realm.groups | default list }}
     {{- range $client, $roles := $group.clientRoles }}
     {{- range $role := $roles }}
@@ -35,25 +36,30 @@ data:
     {{- end }}
     {{- end }}
     {{- end }}
-    {{- range $client := $realm.clients }}
-    {{- range $m := $client.protocolMappers }}
-    {{- if eq $m.protocolMapper "oidc-usermodel-client-role-mapper" }}
-    {{- $fields := list "mapper" $client.clientId $m.name $m.protocol $m.protocolMapper }}
-    {{- range $k, $v := $m.config }}
-    {{- $fields = append $fields (printf "%s=%s" $k $v) }}
-    {{- end }}
-    {{ join "\t" $fields }}
-    {{- end }}
-    {{- end }}
-    {{- end }}
+    {{- include "otterscale.keycloakSetup.mapperPlan" (dict "realm" $realm "type" "oidc-usermodel-client-role-mapper") | nindent 4 }}
     {{- $adminApiScope := include "otterscale.keycloak.adminApiScope" . }}
     {{- range $client := $realm.clients }}
     {{- if has $adminApiScope ($client.defaultClientScopes | default list) }}
     {{ join "\t" (list "admin-api-scope" $client.clientId) }}
     {{- end }}
     {{- end }}
+    {{- $plugin := include "otterscale.keycloak.groupClaimMapper" . }}
+    {{ join "\t" (list "plugin" $plugin) }}
+    {{- include "otterscale.keycloakSetup.mapperPlan" (dict "realm" $realm "type" $plugin) | nindent 4 }}
     {{- if .Values.harbor.enabled }}
     {{ join "\t" (list "no-mapper" .Values.keycloakRealm.clients.harbor.id "groups-mapper" "oidc-group-membership-mapper") }}
+    {{- end }}
+    {{- $claim := include "otterscale.keycloak.groupsClaim" . }}
+    {{- range $client := $realm.clients }}
+    {{- $ours := list }}
+    {{- range $m := $client.protocolMappers }}
+    {{- if eq (index $m.config "claim.name" | default "") $claim }}
+    {{- $ours = append $ours $m.name }}
+    {{- end }}
+    {{- end }}
+    {{- if $ours }}
+    {{ join "\t" (concat (list "other-mappers" $client.clientId $claim) $ours) }}
+    {{- end }}
     {{- end }}
 ---
 apiVersion: batch/v1

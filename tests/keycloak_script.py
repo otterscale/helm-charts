@@ -16,6 +16,18 @@ from render import container, find, keycloak_realm
 FAKE_KCADM = os.path.join(os.path.dirname(__file__), "fake_kcadm.py")
 
 
+PLUGIN = "otterscale-group-claim-mapper"
+MAPPER_TYPES = ("oidc-usermodel-client-role-mapper", PLUGIN, "oidc-hardcoded-claim-mapper")
+# Those of a new realm that the scripts ask for, or that write a claim they read.
+CLIENT_SCOPES = {"profile": [], ADMIN_API_SCOPE: [], "email": [],
+                 "microprofile-jwt": [{"name": "groups", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+                                       "config": {"claim.name": "groups"}}]}
+
+
+def serverinfo(*types):
+    return {"protocolMapperTypes": {"openid-connect": [{"id": t} for t in types]}}
+
+
 def value_of(docs, kind, name, key):
     source = find(docs, kind, name)
     if key in source.get("stringData", {}):
@@ -30,7 +42,8 @@ def realm_state(docs, release):
     state = {"realms/" + realm["realm"]: {"realm": realm["realm"]},
              "admin password": value_of(docs, "Secret", f"{release}-keycloak-admin", "KC_BOOTSTRAP_ADMIN_PASSWORD"),
              "clients": [], "groups": [], "components": [], "directories": {},
-             "client-scopes": [{"id": f"id-{s}", "name": s} for s in ("profile", ADMIN_API_SCOPE, "email")]}
+             "serverinfo": [serverinfo(*MAPPER_TYPES)],
+             "client-scopes": [{"id": f"id-{s}", "name": s, "protocolMappers": m} for s, m in CLIENT_SCOPES.items()]}
     for client in [*realm["clients"], {"clientId": "realm-management"}]:
         add_client(state, client)
     for client, roles in realm["roles"]["client"].items():

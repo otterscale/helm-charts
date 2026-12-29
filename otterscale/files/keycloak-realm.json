@@ -95,6 +95,21 @@
             "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
             "jsonType.label": "String"
           }
+        },
+        {
+          "name": "group-claim-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "{{ include "otterscale.keycloak.groupClaimMapper" . }}",
+          "consentRequired": false,
+          "config": {
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "claim.name": "{{ include "otterscale.keycloak.groupsClaim" . }}",
+            "role.client": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
+            "excluded.group": "{{ include "otterscale.keycloakSetup.checkGroup" . }}"
+          }
         }
         {{- if .Values.harbor.enabled }},
         {
@@ -156,6 +171,21 @@
             "claim.name": "{{ include "otterscale.keycloak.groupsClaim" . }}",
             "usermodel.clientRoleMapping.clientId": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
             "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "group-claim-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "{{ include "otterscale.keycloak.groupClaimMapper" . }}",
+          "consentRequired": false,
+          "config": {
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "{{ include "otterscale.keycloak.groupsClaim" . }}",
+            "role.client": "{{ .Values.keycloakRealm.clients.dashboard.id }}",
+            "excluded.group": "{{ include "otterscale.keycloakSetup.checkGroup" . }}"
           }
         }
       ]

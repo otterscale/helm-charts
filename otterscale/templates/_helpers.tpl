@@ -196,6 +196,40 @@ the setup job ran, or when it failed, so Harbor admins keep their role.
 groups
 {{- end -}}
 
+{{- /*
+The protocol mapper of the plugin in keycloak.extraInitContainers.
+*/ -}}
+{{- define "otterscale.keycloak.groupClaimMapper" -}}
+otterscale-group-claim-mapper
+{{- end -}}
+
+{{- /*
+Where the group cleanup syncs a copy of the directory's groups. Their members
+are in the copies too while it runs, so tokens leave this group out.
+*/ -}}
+{{- define "otterscale.keycloakSetup.checkGroup" -}}
+otterscale-group-check
+{{- end -}}
+
+{{- /*
+The lines of the setup job's plan for the realm's mappers of one type.
+*/ -}}
+{{- define "otterscale.keycloakSetup.mapperPlan" -}}
+{{- $lines := list -}}
+{{- range $client := .realm.clients -}}
+{{- range $m := $client.protocolMappers -}}
+{{- if eq $m.protocolMapper $.type -}}
+{{- $fields := list "mapper" $client.clientId $m.name $m.protocol $m.protocolMapper -}}
+{{- range $k, $v := $m.config -}}
+{{- $fields = append $fields (printf "%s=%s" $k $v) -}}
+{{- end -}}
+{{- $lines = append $lines (join "\t" $fields) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join "\n" $lines -}}
+{{- end -}}
+
 {{- define "otterscale.keycloak.envConfigMapName" -}}
 {{- printf "%s-env" (include "otterscale.keycloak.fullname" .) -}}
 {{- end -}}

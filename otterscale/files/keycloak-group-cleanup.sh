@@ -8,7 +8,7 @@ KCADM_TIMEOUT_SECONDS=300
 . "${BASH_SOURCE[0]%/*}/common.sh"
 
 MISSING=missing-since
-CHECK=otterscale-group-check
+CHECK=$KEYCLOAK_CHECK_GROUP
 MAPPER_FILE=/tmp/keycloak-group-mapper.json
 # Keycloak returns 10 subgroups to a request that sets no max.
 MAX=1000000

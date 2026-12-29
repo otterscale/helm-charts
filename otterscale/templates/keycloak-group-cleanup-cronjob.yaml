@@ -44,6 +44,8 @@ spec:
                 {{- include "otterscale.keycloakSetup.clientEnv" . | nindent 16 }}
                 - name: KEYCLOAK_DEADLINE_SECONDS
                   value: {{ $deadline | quote }}
+                - name: KEYCLOAK_CHECK_GROUP
+                  value: {{ include "otterscale.keycloakSetup.checkGroup" . | quote }}
                 - name: GROUP_REMOVAL_DAYS
                   value: "30"
               terminationMessagePolicy: FallbackToLogsOnError

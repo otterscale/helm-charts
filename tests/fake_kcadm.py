@@ -5,9 +5,11 @@ It keeps the realm in realm.json next to it, a map of each Admin API path to wha
 Keycloak has there, and appends each change to the file changes. Its output has
 the form that kcadm.sh's OutputUtil and FilterUtil give it. An id is the name with
 "id-" in front. A sync names a group by the attribute that the mapper gives, or by
-cn, Keycloak's default. It answers 403 to a request that starts with $REFUSE, and
-to the first one that starts with $REFUSE_ONCE, leaves one that starts with $HANG
-waiting, and sends SIGTERM to the script on one that starts with $STOP.
+cn, Keycloak's default. serverinfo is a list, of which each request but the last
+takes one, as when an upgrade replaces Keycloak. It answers 403 to a request that
+starts with $REFUSE, and to the first one that starts with $REFUSE_ONCE, leaves
+one that starts with $HANG waiting, and sends SIGTERM to the script on one that
+starts with $STOP.
 """
 import json
 import os
@@ -101,6 +103,10 @@ def names(state, path):
     return [i["name"] for i in state.get(path, [])]
 
 
+def mapper_types(state):
+    return [t["id"] for t in state["serverinfo"][0]["protocolMapperTypes"]["openid-connect"]]
+
+
 def item(state, path):
     if path in state:
         return state[path]
@@ -154,7 +160,17 @@ def check_access(state, opts, verb, path):
         sys.exit("HTTP 403 Forbidden")
 
 
+def client_of(state, path):
+    """A client with the lists that Keycloak has of its own requests too."""
+    scopes = {f"{kind}ClientScopes": names(state, f"{path}/{kind}-client-scopes") for kind in ("default", "optional")}
+    return {**item(state, path), **scopes, "protocolMappers": state[f"{path}/protocol-mappers/models"]}
+
+
 def get(state, path, query):
+    if path == "serverinfo":
+        return state[path].pop(0) if len(state[path]) > 1 else state[path][0]
+    if re.fullmatch("clients/[^/]+", path):
+        return client_of(state, path)
     if "/role-mappings/" in path or path.endswith("/children"):
         found = state.get(path.replace("/composite", ""), [])
     else:
@@ -198,6 +214,8 @@ def create(state, path, body):
     if path == "components":
         body = {"config": {}, **body}
     elif path.endswith("/protocol-mappers/models"):
+        if body["protocolMapper"] not in mapper_types(state):
+            sys.exit("ProtocolMapper provider not found [404]")
         body = {"consentRequired": False, **body}
     body = {"id": f"id-{body['name']}", **body}
     state.setdefault(path, []).append(body)
