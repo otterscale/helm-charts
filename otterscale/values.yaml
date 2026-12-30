@@ -151,9 +151,10 @@ keycloakRealm:
 keycloakSetup:
   # false = for a Keycloak you manage yourself; make the settings by hand.
   enabled: true
-  # How long to wait for Keycloak to answer, and to have the plugin: a positive
-  # whole number of seconds, and the render fails on anything else. Give Helm a
-  # longer --timeout than this + 300 seconds; see "When it fails" in README.md.
+  # How long to wait for Keycloak to answer, and to have the plugin and the client
+  # scope kc-admin-api: a positive whole number of seconds, and the render fails on
+  # anything else. Give Helm a longer --timeout than this + 300 seconds; see "When
+  # it fails" in README.md.
   waitSeconds: 600
   # Also for the pods of groupCleanup.
   resources: {}

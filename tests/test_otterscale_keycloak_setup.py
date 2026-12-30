@@ -560,6 +560,25 @@ def check_script_waits_for_the_keycloak_that_has_the_plugin():
     assert len([line for line in log if f"Keycloak has no plugin {PLUGIN}; looking again" in line]) == 1, log
 
 
+def check_script_waits_for_the_keycloak_that_makes_the_admin_api_scope():
+    realm = copy.deepcopy(REALM)
+    realm[f"clients/id-{KEYCLOAK_SETUP_CLIENT}/default-client-scopes"] = []
+    older = [s for s in realm["client-scopes"] if s["name"] != KEYCLOAK_SETUP_ADMIN_API_SCOPE]
+    status, log, _, waited = keycloak_setup_run(
+        {**realm, "older client-scopes": [older] * 5}, KEYCLOAK_WAIT_SECONDS="60")
+    assert status == 0 and keycloak_setup_sorted(waited) == keycloak_setup_sorted(REALM), log
+    assert not [line for line in log if line.startswith("attempt ")], log
+    says = f"Keycloak has no client scope {KEYCLOAK_SETUP_ADMIN_API_SCOPE}; looking again"
+    assert len([line for line in log if says in line]) == 1, log
+
+    status, log, _, _ = keycloak_setup_run({**realm, "client-scopes": older})
+    assert status == 1 and log[-1].startswith(
+        f'FAILED: step "find client scope {KEYCLOAK_SETUP_ADMIN_API_SCOPE}" failed: realm otterscale has none'), log
+    for word in ("26.8.2", f"kubectl -n {NS} rollout status statefulset {RELEASE}-keycloak --timeout=1m",
+                 keycloak_setup_env(DOCS)["KEYCLOAK_LOG_COMMAND"]["value"], "keycloak.image.tag"):
+        assert word in log[-1], (word, log[-1])
+
+
 def check_script_puts_changed_mappers_back():
     realm = copy.deepcopy(REALM)
     for client in (DASHBOARD, HARBOR):
@@ -721,7 +740,8 @@ if __name__ == "__main__":
          check_script_sets_up_a_new_realm_once, check_script_waits_for_keycloak_and_tries_again,
          check_script_brings_an_older_realm_to_the_same_settings,
          check_script_keeps_harbors_admins_wherever_it_stops, check_script_stops_without_the_plugin,
-         check_script_waits_for_the_keycloak_that_has_the_plugin, check_script_puts_changed_mappers_back,
+         check_script_waits_for_the_keycloak_that_has_the_plugin,
+         check_script_waits_for_the_keycloak_that_makes_the_admin_api_scope, check_script_puts_changed_mappers_back,
          check_script_names_other_mappers_of_the_claim,
          check_script_makes_the_admin_group_when_the_realm_has_none, check_script_repairs_its_client_as_the_admin,
          check_script_fails_with_the_reason_last, check_script_says_what_keycloak_answered,

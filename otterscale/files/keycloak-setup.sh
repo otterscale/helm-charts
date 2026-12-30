@@ -13,6 +13,7 @@ RETRY_SECONDS=10
 HTTP_TIMEOUT_SECONDS=10
 REALM_MANAGEMENT=$KEYCLOAK_REALM_MANAGEMENT
 FIX_HINT="Helm shows only that the job failed; this log has the reason: $KEYCLOAK_SETUP_LOG_COMMAND. Fix the cause and upgrade again, or set it by hand and turn this job off with keycloakSetup.enabled=false: see \"Keycloak setup job\" in the README.md of the otterscale chart."
+PODS_HINT="First see that every Keycloak pod is up to date and ready: \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE rollout status statefulset $KEYCLOAK_SETUP_KEYCLOAK --timeout=1m\". Why one is not ready may be in: $KEYCLOAK_LOG_COMMAND."
 
 admin_kcadm_bare() { timed_kcadm "$@" --config "$ADMIN_KCADM_CONFIG"; }
 # shellcheck disable=SC2317,SC2329 # called through must and id_of
@@ -50,6 +51,16 @@ wait_for_keycloak() {
 		fi
 		sleep 5
 	done
+}
+
+# For a loop that looks for what the Keycloak of this chart version has: until an
+# upgrade has replaced every pod, one from before it may answer. Fails when the
+# time is up. The caller has the variable waiting, empty at first.
+look_again() {
+	((SECONDS < KEYCLOAK_WAIT_SECONDS)) || return 1
+	[[ -n $waiting ]] || log "Keycloak has no $1; looking again until ${KEYCLOAK_WAIT_SECONDS}s have passed (keycloakSetup.waitSeconds), since the upgrade may still be starting the Keycloak that has it"
+	waiting=1
+	sleep 5
 }
 
 id_of() {
@@ -96,18 +107,20 @@ json_string() {
 # Keycloak does not make a scope default while the client has it as optional: it
 # answers success and changes nothing.
 add_admin_api_scope() {
-	local kcadm=$1 client=$2 cid=$3 scope=$KEYCLOAK_ADMIN_API_SCOPE scopes optional scope_id
+	local kcadm=$1 client=$2 cid=$3 scope=$KEYCLOAK_ADMIN_API_SCOPE scopes optional scope_id waiting=''
 	scopes=$(must "read the default client scopes of client $client" "$kcadm" get \
 		"clients/$cid/default-client-scopes" --fields name --format csv --noquotes </dev/null) || exit 1
 	if grep -qxF "$scope" <<<"$scopes"; then
 		log "client $client: already has default client scope $scope"
 		return
 	fi
-	scope_id=$(must "find client scope $scope" "$kcadm" get client-scopes \
-		--fields id,name --format csv --noquotes </dev/null) || exit 1
-	scope_id=$(grep ",$scope\$" <<<"$scope_id")
-	[[ -n $scope_id ]] || fail "find client scope $scope" \
-		"realm $KEYCLOAK_REALM has none; Keycloak 26.8.2 and later make it in every realm"
+	while :; do
+		scope_id=$(must "find client scope $scope" "$kcadm" get client-scopes \
+			--fields id,name --format csv --noquotes </dev/null) || exit 1
+		scope_id=$(grep ",$scope\$" <<<"$scope_id") && break
+		look_again "client scope $scope" || fail "find client scope $scope" \
+			"realm $KEYCLOAK_REALM has none. Keycloak 26.8.2 and later make it in every realm. $PODS_HINT Then see that keycloak.image.tag is 26.8.2 or later, and upgrade again"
+	done
 	scope_id=${scope_id%%,*}
 	optional=$(must "read the optional client scopes of client $client" "$kcadm" get \
 		"clients/$cid/optional-client-scopes" --fields name --format csv --noquotes </dev/null) || exit 1
@@ -233,11 +246,8 @@ require_plugin() {
 		types=$(must "read which plugins Keycloak has" kcadm get serverinfo \
 			--fields 'protocolMapperTypes(openid-connect(id))' --format csv --noquotes) || exit 1
 		[[ ,$types, == *",$plugin,"* ]] && break
-		((SECONDS < KEYCLOAK_WAIT_SECONDS)) || fail "find plugin $plugin in Keycloak" \
-			"Keycloak runs without it, so nobody has the access given to a group by its ID. With Harbor, its admins keep their role. First see that every Keycloak pod is up to date and ready: \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE rollout status statefulset $KEYCLOAK_SETUP_KEYCLOAK --timeout=1m\". Why one is not ready may be in: $KEYCLOAK_LOG_COMMAND. Then see if $plugin.jar is among the files of \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE exec $KEYCLOAK_SETUP_KEYCLOAK-0 -c keycloak -- ls -l /opt/keycloak/providers\". An init container copies it there from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later. If it is there, it is not the plugin of that image, and Keycloak's log does not say so. Correct keycloak.extraInitContainers or keycloak.extraVolumeMounts and upgrade again"
-		[[ -n $waiting ]] || log "Keycloak has no plugin $plugin; looking again until ${KEYCLOAK_WAIT_SECONDS}s have passed (keycloakSetup.waitSeconds), since the upgrade may still be starting the Keycloak that has it"
-		waiting=1
-		sleep 5
+		look_again "plugin $plugin" || fail "find plugin $plugin in Keycloak" \
+			"Keycloak runs without it, so nobody has the access given to a group by its ID. With Harbor, its admins keep their role. $PODS_HINT Then see if $plugin.jar is among the files of \"kubectl -n $KEYCLOAK_SETUP_NAMESPACE exec $KEYCLOAK_SETUP_KEYCLOAK-0 -c keycloak -- ls -l /opt/keycloak/providers\". An init container copies it there from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later. If it is there, it is not the plugin of that image, and Keycloak's log does not say so. Correct keycloak.extraInitContainers or keycloak.extraVolumeMounts and upgrade again"
 	done
 	log "Keycloak has plugin $plugin"
 }

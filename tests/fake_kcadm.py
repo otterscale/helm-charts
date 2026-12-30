@@ -5,9 +5,11 @@ It keeps the realm in realm.json next to it, a map of each Admin API path to wha
 Keycloak has there, and appends each change to the file changes. Its output has
 the form that kcadm.sh's OutputUtil and FilterUtil give it. An id is the name with
 "id-" in front. A sync names a group by the attribute that the mapper gives, or by
-cn, Keycloak's default. It answers 403 to a request that starts with $REFUSE, and
-to the first one that starts with $REFUSE_ONCE, leaves one that starts with $HANG
-waiting, and sends SIGTERM to the script on one that starts with $STOP.
+cn, Keycloak's default. It gives the answers in "older <path>" first, one for each
+request, as the Keycloak from before an upgrade does. It answers 403 to a request
+that starts with $REFUSE, and to the first one that starts with $REFUSE_ONCE, leaves
+one that starts with $HANG waiting, and sends SIGTERM to the script on one that
+starts with $STOP.
 """
 import json
 import os
@@ -166,6 +168,8 @@ def client_of(state, path):
 def get(state, path, query):
     if path == "serverinfo":
         return state[path].pop(0) if len(state[path]) > 1 else state[path][0]
+    if state.get(f"older {path}"):
+        return state[f"older {path}"].pop(0)
     if re.fullmatch("clients/[^/]+", path):
         return client_of(state, path)
     if "/role-mappings/" in path or path.endswith("/children"):
