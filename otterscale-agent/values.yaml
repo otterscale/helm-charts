@@ -97,6 +97,8 @@ tenantOperator:
       # CRD refuses a workspace group that is not a Keycloak group ID.
       from: ghcr.io/otterscale/tenant-operator:v1.6.1
       repository: ghcr.io/otterscale/tenant-operator
+      # Versions up to v1.6.1 ignore spec.groups of a Workspace, so the access given
+      # to a group there needs a later one.
       # renovate: image=ghcr.io/otterscale/tenant-operator
       tag: v1.6.1
 
