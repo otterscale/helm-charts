@@ -125,7 +125,7 @@ The CronJob accepts only these two attributes. It deletes no group because of a 
 
 After a change from `cn`, Keycloak makes the groups again under their new names, without the access of the old ones. Give it to them again, and delete the old groups by hand, but not the Harbor admin group. The CronJob never deletes the old groups. It marks them as below, but only those that have the attributes in **Mapped Group Attributes**. After a change from an identifier to `cn`, the groups named by the identifier are no longer in use either. The CronJob deletes them after 30 days when another mapper goes by an identifier and brings the same attributes. Otherwise, [delete them by hand](#changing-a-group-of-a-directory).
 
-Turn **Preserve Group Inheritance** of the group mapper off, and keep its **Groups Path** at `/`. The CronJob reads only the top level of Keycloak's groups, so it never marks or deletes a group inside another one. After a change of **Groups Path** to `/`, [delete the groups at the old place by hand](#changing-a-group-of-a-directory).
+Turn **Preserve Group Inheritance** of the group mapper off, and keep its **Groups Path** at `/`. The CronJob reads only the top level of Keycloak's groups, so it never marks or deletes a group inside another one. When one of the two was set differently before, Keycloak makes the groups that were inside another one again at the top level, with new IDs and without the access of the old ones. Give it to them again, then [delete the old groups by hand](#changing-a-group-of-a-directory).
 
 The CronJob runs once a day, as the setup client:
 
@@ -157,13 +157,21 @@ Rename, move or delete a group of AD or LDAP there, and add its members there. I
 
 The plugin knows these groups by their name, an `objectGUID` or `entryUUID`, and by their attribute `distinguishedName` or `entryDN`, spelled exactly like this. Set both fields of the group mapper as [Connecting AD or LDAP](#connecting-ad-or-ldap) says.
 
-It lets a group be deleted that has the attribute `missing-since`. The CronJob does not mark every group that Keycloak no longer uses: not those of a directory that is no longer connected, those inside another group after a change of **Groups Path**, nor any while no group mapper goes by an identifier. To delete one of these, add the attribute to it first, with any value, and to every group inside it. The error says to delete the group in the directory. Do not do that while someone there still uses it.
+It lets a group be deleted that has the attribute `missing-since`. The CronJob does not mark every group that Keycloak no longer uses:
+
+- It never marks a group inside another one.
+- It marks the groups of a directory that is no longer connected only when another group mapper goes by an identifier and brings the same attributes. It then deletes them after 30 days.
+
+To delete such a group by hand, add the attribute to it first, with any value, and to every group inside it. Do not delete the group in the directory while someone there still uses it.
 
 When the Harbor admin group has the mark `renamed`, leave it as it is: keep its name, do not delete it, and never give its access to a directory's group.
 
 Any other group with this mark has the attributes of a directory's group, but no identifier as its name, and the directory no longer updates it. Someone renamed it while Keycloak ran without the plugin, or while **Mapped Group Attributes** had neither `distinguishedName` nor `entryDN`. Or a group mapper named groups by another attribute before. Ask who manages the directory which group should have its access now. The DN in its attributes is an old one, which another group can have by now. Give the access to that group, then delete the marked one.
 
-While Keycloak runs without the plugin, someone can also move a directory's group into another group, or add members to it. The CronJob marks neither. Give the access of a moved group to the one at the top level, then delete the moved one as above. Members who were added in Keycloak keep their access until someone removes them there.
+In the same two cases, without the plugin or without the DN attribute, someone can also move a directory's group into another group, or add members to it. The CronJob marks neither:
+
+- Give the access of a moved group to the one at the top level, then delete the moved one as above.
+- Members who were added in Keycloak keep the access. Remove them from the group in Keycloak. For a user of AD, this fails with `Failed to fetch results from the LDAP`. Delete that user in Keycloak instead, and ask the person to log in again. This gives them a new user ID, so give them again what was given to them alone.
 
 ### When it fails
 
