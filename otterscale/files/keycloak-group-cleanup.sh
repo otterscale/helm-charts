@@ -7,6 +7,8 @@ KCADM_TIMEOUT_SECONDS=300
 # shellcheck source=keycloak-common.sh
 . "${BASH_SOURCE[0]%/*}/common.sh"
 
+# The plugin in Keycloak lets a directory's group be deleted only with this
+# attribute, or inside the group CHECK. It has both names in its code.
 MISSING=missing-since
 RENAMED=renamed
 CHECK=$KEYCLOAK_CHECK_GROUP
@@ -259,7 +261,7 @@ report_unwatched() {
 	done
 	if ((${#unidentified[@]} > 0)); then
 		[[ -n $other_names ]] ||
-			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak while it ran without the plugin, or a group mapper named groups by another attribute before; see \"Changing a group of a directory\" in the README.md of the otterscale chart. Never rename or delete the Harbor admin group"
+			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak while it ran without the plugin or while Mapped Group Attributes had neither distinguishedName nor entryDN, or a group mapper named groups by another attribute before; see \"Changing a group of a directory\" in the README.md of the otterscale chart. Never rename or delete the Harbor admin group"
 		log "${#unidentified[@]} groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name: $(first_of "${unidentified[@]}"). They are $left"
 	fi
 }

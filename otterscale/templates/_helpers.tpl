@@ -200,7 +200,8 @@ otterscale-group-claim-mapper
 {{- end -}}
 
 {{- /*
-The dashboard leaves the group of this name out of its lists.
+The dashboard leaves the group of this name out of its lists. The Keycloak
+plugin has this name in its code, to let the cleanup delete the groups inside.
 */ -}}
 {{- define "otterscale.keycloakSetup.checkGroup" -}}
 otterscale-group-check
