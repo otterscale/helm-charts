@@ -329,9 +329,12 @@ ensure_group_role() {
 	fi
 
 	groups=$(must "find group /$group" realm_kcadm get groups -q exact=true -q "search=$group" \
-		--fields id,path --format csv --noquotes) || exit 1
+		-q populateHierarchy=false --fields id,path --format csv --noquotes) || exit 1
 	while IFS=, read -r id path; do
-		[[ $path == "/$group" ]] && gid=$id
+		case $path in
+		"/$group") gid=$id ;;
+		?*) log "group $path: left alone, since this job gives role $role of client $client only to /$group. An earlier chart made the members of every group with this name Harbor admins. Now those of this one are only if it has that role: see \"What changes on an existing install\" in the README.md of the otterscale chart" ;;
+		esac
 	done <<<"$groups"
 	if [[ -z $gid ]]; then
 		gid=$(must "add group /$group" realm_kcadm create groups -s "name=$group" -i) || exit 1

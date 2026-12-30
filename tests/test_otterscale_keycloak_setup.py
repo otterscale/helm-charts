@@ -638,6 +638,17 @@ def check_script_makes_the_admin_group_when_the_realm_has_none():
     assert keycloak_setup_sorted(realm) == keycloak_setup_sorted(REALM), realm
 
 
+def check_script_names_other_groups_named_like_the_admin_group():
+    realm = copy.deepcopy(REALM)
+    paths = ["/team/harbor_admin", "/a,b/inner/harbor_admin"]
+    for above, path in zip(("team", "inner"), paths):
+        realm[f"groups/id-{above}/children"] = [{"id": f"id-of-{above}", "name": "harbor_admin", "path": path}]
+    status, log, changes, _ = keycloak_setup_run(realm)
+    assert status == 0 and changes == [], (log, changes)
+    says = f": left alone, since this job gives role harbor_admin of client {DASHBOARD} only to /harbor_admin. "
+    assert [line.split(says)[0] for line in log if says in line] == [f"group {path}" for path in paths], log
+
+
 def check_script_repairs_its_client_as_the_admin():
     roles = (f"users/id-service-account-{KEYCLOAK_SETUP_CLIENT}/role-mappings/clients/"
              f"id-{KEYCLOAK_SETUP_REALM_MANAGEMENT}")
@@ -757,7 +768,8 @@ if __name__ == "__main__":
          check_script_waits_for_the_keycloak_that_makes_the_admin_api_scope,
          check_script_tries_until_the_time_is_up_while_older_keycloaks_answer, check_script_puts_changed_mappers_back,
          check_script_names_other_mappers_of_the_claim,
-         check_script_makes_the_admin_group_when_the_realm_has_none, check_script_repairs_its_client_as_the_admin,
+         check_script_makes_the_admin_group_when_the_realm_has_none,
+         check_script_names_other_groups_named_like_the_admin_group, check_script_repairs_its_client_as_the_admin,
          check_script_fails_with_the_reason_last, check_script_says_what_keycloak_answered,
          check_script_leaves_a_mapper_of_another_type, check_script_ends_by_itself_when_keycloak_hangs,
          check_script_prints_the_manual_steps_when_nobody_can_log_in])

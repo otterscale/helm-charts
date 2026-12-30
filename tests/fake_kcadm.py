@@ -178,6 +178,8 @@ def get(state, path, query):
         found = item(state, path)
     if not isinstance(found, list):
         return found
+    if path == "groups" and "search" in query and query.get("populateHierarchy") == "false":
+        found = found + [g for p, below in state.items() if re.fullmatch("groups/[^/]+/children", p) for g in below]
     for key, field in (("clientId", "clientId"), ("parent", "parentId"), ("type", "providerType"), ("search", "name")):
         if key in query:
             found = [i for i in found if i[field] == query[key]]
