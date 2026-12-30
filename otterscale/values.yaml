@@ -269,6 +269,21 @@ harbor:
 
   # Image tags stay unpinned: the subchart's defaults track its appVersion.
 
+  # registry and jobservice each have a ReadWriteOnce volume. By default an update
+  # keeps the old pod until the new one is ready. On another node the new pod
+  # cannot get the volume while the old pod holds it, so the update never ends.
+  # These values remove the old pod without waiting for the new one.
+  # Harbor's chart has no value for rollingUpdate and copies type as it is, so
+  # type brings it along, indented for that template. Not Recreate: on a release
+  # that never set rollingUpdate, Helm 4's server-side apply keeps the default the
+  # API server filled in, and the API server refuses that together with Recreate.
+  updateStrategy:
+    type: |-
+      RollingUpdate
+          rollingUpdate:
+            maxSurge: 0
+            maxUnavailable: 1
+
   core:
     # INTERNAL WIRING: name must match harborOIDC.configSecretName. optional,
     # because that Secret is absent unless Keycloak and OIDC are both on.
