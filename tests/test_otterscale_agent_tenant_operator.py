@@ -6,14 +6,13 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from render import container, find, render, run  # noqa: E402
+from render import container, find, render, run, OTTERSCALE_AGENT_REQUIRED as REQUIRED  # noqa: E402
 
 TESTS = os.path.dirname(__file__)
 CHART = os.path.join(TESTS, "..", "otterscale-agent")
 INSTALL = os.path.join(CHART, "files", "tenant-operator", "install.yaml")
 RELEASE = "otterscale-agent"
 NS = "otterscale-system"
-REQUIRED = ["--set", "agent.joinToken=t", "--set", "tenantOperator.harbor.robot.secret=s"]
 CRD = "workspaces.tenant.otterscale.io"
 IMAGE = "registry.example.com/tenant-operator:v9.9.9"
 

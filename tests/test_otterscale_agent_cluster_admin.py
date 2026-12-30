@@ -3,13 +3,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from render import find, render, run, template  # noqa: E402
+from render import find, render, run, template, OTTERSCALE_AGENT_REQUIRED as REQUIRED  # noqa: E402
 
 TESTS = os.path.dirname(__file__)
 CHART = os.path.join(TESTS, "..", "otterscale-agent")
 RELEASE = "otterscale-agent"
 NS = "otterscale-system"
-REQUIRED = ["--set", "agent.joinToken=t", "--set", "tenantOperator.harbor.robot.secret=s"]
 BINDING = f"{RELEASE}-cluster-admin"
 USER = "2ae606b7-ff7c-4c47-be76-8371963ee3c5"
 GROUP = "3f2b8c1e-7a4d-4e9b-9c65-0d1e2f3a4b5c"

@@ -14,6 +14,7 @@ OTTERSCALE_REQUIRED = [
     "--set", "harbor.externalURL=https://harbor.example.com",
     "--set", "tunnel.externalURL=https://192.0.2.1:30300",
 ]
+OTTERSCALE_AGENT_REQUIRED = ["--set", "agent.joinToken=t", "--set", "tenantOperator.harbor.robot.secret=s"]
 OTTERSCALE_DASHBOARD_CLIENT = "otterscale-dashboard"
 OTTERSCALE_HARBOR_CLIENT = "otterscale-harbor"
 
