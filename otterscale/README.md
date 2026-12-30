@@ -64,8 +64,8 @@ Several of Keycloak's defaults let one failed read, or one change in Keycloak, t
 | Group mapper: **Mode** | `READ_ONLY` | A change of a group's members in Keycloak can change the directory, even with a read-only connection |
 | Group mapper: **LDAP Groups DN** and **LDAP Filter** | Only the groups that OtterScale needs | Every group goes into its members' tokens, and [too many of them](#the-groups-claim) break requests. Everyone who logs in also sees the names of all groups |
 | Group mapper: **Group Name LDAP Attribute** | `objectGUID` for AD, `entryUUID` for OpenLDAP | Groups of the same name become one, see [Groups gone from the directory](#groups-gone-from-the-directory) |
-| Group mapper: **Mapped Group Attributes** | `sAMAccountName,distinguishedName` for AD, `cn,entryDN` for OpenLDAP | The dashboard has no name to show for the group, and the CronJob cannot tell which groups are the directory's |
-| Group mapper: **Groups Path** | `/` | Deleting the group that they are in gives all of them new IDs, and all access given to them is lost |
+| Group mapper: **Mapped Group Attributes** | `sAMAccountName,distinguishedName` for AD, `cn,entryDN` for OpenLDAP | The dashboard has no name to show for the group, and neither the CronJob nor the [plugin](#changing-a-group-of-a-directory) can tell which groups are the directory's |
+| Group mapper: **Groups Path** | `/` | Renaming or moving the group that they are in gives all of them new IDs, and all access given to them is lost |
 | Group mapper: **Drop non-existing groups during sync** | Off | One sync that cannot read the groups deletes them, and with them the access given to them. It deletes the Harbor admin group too |
 | Group mapper: **Preserve Group Inheritance** | Off | The sync fails when one group is in two others |
 | Group mapper: **User Groups Retrieve Strategy** | `LOAD_GROUPS_BY_MEMBER_ATTRIBUTE_RECURSIVELY` for AD, `LOAD_GROUPS_BY_MEMBER_ATTRIBUTE` for OpenLDAP | With AD, members of a group in another group do not get the access of the outer one. With OpenLDAP, nobody gets any |
@@ -101,7 +101,9 @@ The Job stays until the next install or upgrade, and its log (see below) shows w
 
 The type of the mapper `group-claim-mapper` is a plugin, `otterscale-group-claim-mapper.jar`. An init container of Keycloak (`keycloak.extraInitContainers`) copies it from the image `ghcr.io/otterscale/keycloakify`, 1.3.0 or later, to `/opt/keycloak/providers`. The chart refuses to render when values of your own drop the copy or its mount.
 
-The plugin runs after all other mappers and replaces what they wrote to the claim. It does not touch the ID token of the dashboard client, nor the tokens of clients that you add. A server up to v1.6.2 takes the names in them as groups, also while the plugin runs. A later one reads no groups from them.
+The same plugin refuses [changes of a directory's group](#changing-a-group-of-a-directory) in Keycloak.
+
+Its mapper runs after all other mappers and replaces what they wrote to the claim. It does not touch the ID token of the dashboard client, nor the tokens of clients that you add. A server up to v1.6.2 takes the names in them as groups, also while the plugin runs. A later one reads no groups from them.
 
 Remove every mapper of your own that writes names of groups to `groups`. While Keycloak runs without the plugin, those names count in the other tokens too: members of a group named like the Harbor admin group become Harbor admins, and members of one named like another group's ID get that group's access. The Job leaves such mappers alone and logs their names.
 
@@ -129,7 +131,7 @@ The CronJob runs once a day, as the setup client:
 
 - The first run that misses a group sets the group's attribute `missing-since` to that day, such as `2026-12-28` (UTC). The dashboard reads it. When the group is back, the next run removes the attribute.
 - A run changes no group when it cannot tell which ones are gone: when the server did not sync, when any of its groups failed to sync, or when it synced no group. With several servers, this holds for each of them, also for one whose mapper goes by another attribute, and a group is gone only when none of them has it. The log says why such a run changed no group.
-- When every group mapper goes by an identifier, a group with a server's attributes but another kind of name gets the attribute `missing-since` too, with the value `renamed`. The CronJob never deletes such a group. Usually [someone renamed it in Keycloak](#a-group-renamed-in-keycloak). The Harbor admin group gets the mark where a mapper with `cn` once joined a directory's group to it: keep its name as it is. The attribute goes away when the group has its old name again.
+- When every group mapper goes by an identifier, a group with a server's attributes but another kind of name gets the attribute `missing-since` too, with the value `renamed`. The CronJob never deletes such a group. [Changing a group of a directory](#changing-a-group-of-a-directory) says where such groups come from, and what to do with them. The Harbor admin group gets the mark where a mapper with `cn` once joined a directory's group to it: keep its name as it is. The attribute goes away when the group has its old name again.
 - It deletes a group only when the group is at the top level, has an `objectGUID` or `entryUUID` as its name, and has every attribute in **Mapped Group Attributes** of a group mapper that goes by one of these two, such as `sAMAccountName,distinguishedName` for AD. Apart from the mark `renamed`, it leaves all others alone. It leaves the groups of a mapper without attributes in that field alone too, and the log says so.
 - Its log counts the groups that it does not watch, names the first few, and says why: they are not at the top level, lack one of those attributes, or have another kind of name.
 - It does not delete a group that has subgroups, and logs that it left the group.
@@ -149,17 +151,13 @@ The Job stays for up to 3 days: the CronJob counts it among the runs it keeps, t
 
 `keycloakSetup.groupCleanup.enabled: false` turns it off, and `keycloakSetup.groupCleanup.schedule` sets the time. Turning off the setup Job turns it off too.
 
-### A group renamed in Keycloak
+### Changing a group of a directory
 
-Rename a group in AD or LDAP, never in Keycloak. There, the name of a directory's group is its identifier, and renaming the group does not reach the directory. Keycloak then no longer knows the group, and makes a second one for the same directory group. The second one has another ID, so the members lose the access given to the first.
+Rename, move or delete a group of AD or LDAP there, and add its members there. In Keycloak, the [plugin](#the-groups-claim) refuses all of this for the groups of the directory, and the error names the group. Such a change would not reach the directory. After a rename, a move or a delete, Keycloak would make the group again with another ID, and its members would lose the access given to it.
 
-To repair it, in the Keycloak admin console:
+The plugin knows these groups by their name, an `objectGUID` or `entryUUID`, and by their attribute `distinguishedName` or `entryDN`, so set both fields of the group mapper as [Connecting AD or LDAP](#connecting-ad-or-ldap) says. It lets a group be deleted that has the attribute `missing-since`. To delete the groups of a directory that is no longer connected, add that attribute to them first, with any value, where the CronJob has not.
 
-1. **Groups**: find the second group. Its name is the identifier, and its attributes (`sAMAccountName` or `cn`, for example) are those of the renamed group. Copy its name.
-2. Delete the second group. Access that someone gave to it is lost, and has to be given to the first group again.
-3. Rename the first group to the name you copied. Its members have their access again at their next token.
-
-Do not add members to a directory's group in Keycloak either. Keycloak allows it, but the directory does not have them, so nobody sees there who has access.
+A group whose `missing-since` is `renamed` has the attributes of a directory's group, but no identifier as its name. Someone renamed it while Keycloak ran without the plugin, or a group mapper named groups by another attribute before. Its members in the directory do not get the access given to it. Find the group with the same `distinguishedName` or `entryDN` whose name is an identifier, and give the access to that one. Then delete the marked group, but never the Harbor admin group: keep that one, under its name.
 
 ### When it fails
 
@@ -296,6 +294,6 @@ The members of the groups inside that group get the access too. Never do this fo
 
 ### Rolling back
 
-A rollback needs no step in Keycloak. The settings of the Job stay in the realm, and Harbor's `groups` claim still has the role that makes its holders Harbor admins. Keycloak runs without [the plugin](#the-groups-claim) again, so access given to a group by its ID stops working until the next upgrade.
+A rollback needs no step in Keycloak. The settings of the Job stay in the realm, and Harbor's `groups` claim still has the role that makes its holders Harbor admins. Keycloak runs without [the plugin](#the-groups-claim) again, so access given to a group by its ID stops working until the next upgrade, and nothing refuses [changes of a directory's group](#changing-a-group-of-a-directory).
 
 What someone gave to a Keycloak group by its name in a Harbor project does not come back, because the claim no longer has the names of groups.

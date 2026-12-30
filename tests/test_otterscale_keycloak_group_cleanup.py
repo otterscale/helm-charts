@@ -181,14 +181,14 @@ def check_leaves_keycloaks_own_groups_alone():
     assert changes == [] and "brings no attributes along" in log, (changes, log)
 
 
-def check_marks_a_group_renamed_in_keycloak_but_never_deletes_it():
+def check_marks_a_group_with_another_kind_of_name_but_never_deletes_it():
     here = {"ad": server("team")}
     renamed = lambda since: group("team", since, name="The Team")
     twin = {**group("twin"), "name": guid("team"), "path": f"/{guid('team')}"}
     with open(os.path.join(CHART, "README.md")) as f:
         readme = f.read()
-    for section in ("A group renamed in Keycloak", "Groups gone from the directory"):
-        assert f"\n### {section}\n" in readme, section
+    section = "Changing a group of a directory"
+    assert f"\n### {section}\n" in readme, section
     marked = mark("team", "renamed")
     for since, want in [(None, [marked]), (day(400), [marked]), ("renamed", [])]:
         changes, log = cleanup(here, renamed(since), twin)
@@ -196,8 +196,7 @@ def check_marks_a_group_renamed_in_keycloak_but_never_deletes_it():
         assert '1 groups have the attributes of a directory\'s groups, but no objectGUID or entryUUID as their name: ' \
             '"The Team". They are marked with missing-since, but never deleted.' in log, log
         assert "Never rename or delete the Harbor admin group" in log, log
-        for section in ("A group renamed in Keycloak", "Groups gone from the directory"):
-            assert f'see "{section}"' in log, log
+        assert f'see "{section}"' in log, log
     changes, log = cleanup(here, group("team", "renamed"))
     assert changes == ["update groups/id-team -d attributes.missing-since"] and "it is back" in log, (changes, log)
     changes, log = cleanup(here, group("team", "renamed", name=guid("mistake")))
@@ -389,7 +388,7 @@ if __name__ == "__main__":
          check_uses_the_setup_jobs_image_and_client_but_not_the_admin, check_can_write_to_tmp_only,
          check_name_fits_a_cronjob,
          check_marks_then_deletes_a_group_that_is_gone, check_leaves_keycloaks_own_groups_alone,
-         check_marks_a_group_renamed_in_keycloak_but_never_deletes_it,
+         check_marks_a_group_with_another_kind_of_name_but_never_deletes_it,
          check_deletes_no_group_because_of_a_mapper_with_another_attribute,
          check_changes_no_group_when_a_server_cannot_be_read, check_logs_why_a_server_did_not_sync,
          check_logs_the_groups_it_does_not_watch,

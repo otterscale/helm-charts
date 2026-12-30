@@ -259,7 +259,7 @@ report_unwatched() {
 	done
 	if ((${#unidentified[@]} > 0)); then
 		[[ -n $other_names ]] ||
-			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak (see \"A group renamed in Keycloak\" in the README.md of the otterscale chart), or a group mapper named groups by another attribute before (see \"Groups gone from the directory\" there). Never rename or delete the Harbor admin group"
+			left="marked with $MISSING, but never deleted. Someone renamed them in Keycloak while it ran without the plugin, or a group mapper named groups by another attribute before; see \"Changing a group of a directory\" in the README.md of the otterscale chart. Never rename or delete the Harbor admin group"
 		log "${#unidentified[@]} groups have the attributes of a directory's groups, but no objectGUID or entryUUID as their name: $(first_of "${unidentified[@]}"). They are $left"
 	fi
 }
