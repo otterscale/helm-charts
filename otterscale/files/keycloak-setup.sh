@@ -8,6 +8,7 @@ KCADM_TIMEOUT_SECONDS=60
 
 ADMIN_KCADM_CONFIG=/tmp/kcadm-admin.config
 NO_LOGIN_FILE=/tmp/keycloak-setup.no-login
+OLD_KEYCLOAK_FILE=/tmp/keycloak-setup.old-keycloak
 ATTEMPTS=3
 RETRY_SECONDS=10
 HTTP_TIMEOUT_SECONDS=10
@@ -60,6 +61,7 @@ look_again() {
 	((SECONDS < KEYCLOAK_WAIT_SECONDS)) || return 1
 	[[ -n $waiting ]] || log "Keycloak has no $1; looking again until ${KEYCLOAK_WAIT_SECONDS}s have passed (keycloakSetup.waitSeconds), since the upgrade may still be starting the Keycloak that has it"
 	waiting=1
+	: >"$OLD_KEYCLOAK_FILE"
 	sleep 5
 }
 
@@ -371,19 +373,24 @@ configure() {
 	done <"$KEYCLOAK_SETUP_PLAN"
 }
 
+# With several replicas, old Keycloaks answer some requests until the upgrade has
+# replaced them all, and any step can fail on that. So once one has answered, only
+# the time limits the attempts.
+#
 # The reason comes last: the pod's termination message is the log's last lines.
 main() {
 	local attempt
 	trap 'rm -f "$ADMIN_KCADM_CONFIG"' EXIT
-	for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
+	for ((attempt = 1; ; attempt++)); do
 		rm -f "$ERROR_FILE" "$NO_LOGIN_FILE"
 		if (configure); then
 			log "done: realm $KEYCLOAK_REALM has every setting"
 			exit 0
 		fi
 		[[ -s $ERROR_FILE ]] || printf 'stopped by an unexpected error, see the lines above\n' >"$ERROR_FILE"
-		((attempt < ATTEMPTS && SECONDS < KEYCLOAK_WAIT_SECONDS)) || break
-		log "attempt $attempt of $ATTEMPTS: $(<"$ERROR_FILE")"
+		((SECONDS < KEYCLOAK_WAIT_SECONDS)) || break
+		((attempt < ATTEMPTS)) || [[ -e $OLD_KEYCLOAK_FILE ]] || break
+		log "attempt $attempt failed: $(<"$ERROR_FILE")"
 		sleep "$RETRY_SECONDS"
 	done
 	if [[ -e $NO_LOGIN_FILE ]]; then

@@ -473,7 +473,7 @@ def check_script_waits_for_keycloak_and_tries_again():
     status, log, _, realm = keycloak_setup_run(
         realm_state(DOCS, RELEASE), REFUSE_ONCE=request, KEYCLOAK_WAIT_SECONDS="60")
     assert status == 0 and realm == REALM, log
-    assert len([line for line in log if line.startswith("attempt 1 of 3: ") and "403" in line]) == 1, log
+    assert len([line for line in log if line.startswith("attempt 1 failed: ") and "403" in line]) == 1, log
     status, log, _, _ = keycloak_setup_run(
         realm_state(DOCS, RELEASE), 200, 503, REFUSE_ONCE="get serverinfo", KEYCLOAK_WAIT_SECONDS="8")
     assert status == 1 and "HTTP 503, not 200" in log[-1], log
@@ -577,6 +577,19 @@ def check_script_waits_for_the_keycloak_that_makes_the_admin_api_scope():
     for word in ("26.8.2", f"kubectl -n {NS} rollout status statefulset {RELEASE}-keycloak --timeout=1m",
                  keycloak_setup_env(DOCS)["KEYCLOAK_LOG_COMMAND"]["value"], "keycloak.image.tag"):
         assert word in log[-1], (word, log[-1])
+
+
+def check_script_tries_until_the_time_is_up_while_older_keycloaks_answer():
+    stale = {**copy.deepcopy(REALM), "older groups": [[]] * 4}
+    status, log, _, _ = keycloak_setup_run(stale, KEYCLOAK_WAIT_SECONDS="60")
+    assert status == 1 and len([line for line in log if line.startswith("attempt ")]) == 2, log
+
+    stale[f"clients/id-{KEYCLOAK_SETUP_CLIENT}/default-client-scopes"] = []
+    older = [s for s in stale["client-scopes"] if s["name"] != KEYCLOAK_SETUP_ADMIN_API_SCOPE]
+    status, log, _, realm = keycloak_setup_run(
+        {**stale, "older client-scopes": [older]}, KEYCLOAK_WAIT_SECONDS="60")
+    assert status == 0 and keycloak_setup_sorted(realm) == keycloak_setup_sorted(REALM), log
+    assert len([line for line in log if line.startswith("attempt ")]) == 4, log
 
 
 def check_script_puts_changed_mappers_back():
@@ -741,7 +754,8 @@ if __name__ == "__main__":
          check_script_brings_an_older_realm_to_the_same_settings,
          check_script_keeps_harbors_admins_wherever_it_stops, check_script_stops_without_the_plugin,
          check_script_waits_for_the_keycloak_that_has_the_plugin,
-         check_script_waits_for_the_keycloak_that_makes_the_admin_api_scope, check_script_puts_changed_mappers_back,
+         check_script_waits_for_the_keycloak_that_makes_the_admin_api_scope,
+         check_script_tries_until_the_time_is_up_while_older_keycloaks_answer, check_script_puts_changed_mappers_back,
          check_script_names_other_mappers_of_the_claim,
          check_script_makes_the_admin_group_when_the_realm_has_none, check_script_repairs_its_client_as_the_admin,
          check_script_fails_with_the_reason_last, check_script_says_what_keycloak_answered,
