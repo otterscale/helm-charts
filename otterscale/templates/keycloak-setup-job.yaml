@@ -1,0 +1,170 @@
+{{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled }}
+{{- $realm := include "otterscale.keycloakSetup.realm" . | fromJson }}
+{{- $name := include "otterscale.keycloakSetup.name" . }}
+{{- $deadline := add .Values.keycloakSetup.waitSeconds 300 }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otterscale.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak-setup
+data:
+  common.sh: |
+    {{- .Files.Get "files/keycloak-common.sh" | nindent 4 }}
+  setup.sh: |
+    {{- .Files.Get "files/keycloak-setup.sh" | nindent 4 }}
+  group-cleanup.sh: |
+    {{- .Files.Get "files/keycloak-group-cleanup.sh" | nindent 4 }}
+  setup-client.json: |
+    {{- range $client := $realm.clients }}
+    {{- if eq $client.clientId (include "otterscale.keycloakSetup.clientId" $) }}
+    {{- omit $client "secret" | toJson | nindent 4 }}
+    {{- end }}
+    {{- end }}
+  manual-steps.md: |
+    {{- include "otterscale.keycloakSetup.manualSteps" . | nindent 4 }}
+  plan.tsv: |
+    {{- /* The order keeps Harbor's admins in their role wherever the job stops:
+    first what works without the plugin, and groups-mapper goes last. */}}
+    {{- range $group := $realm.groups | default list }}
+    {{- range $client, $roles := $group.clientRoles }}
+    {{- range $role := $roles }}
+    {{ join "\t" (list "group-role" $group.name $client $role) }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- include "otterscale.keycloakSetup.mapperPlan" (dict "realm" $realm "type" "oidc-usermodel-client-role-mapper") | nindent 4 }}
+    {{- $adminApiScope := include "otterscale.keycloak.adminApiScope" . }}
+    {{- range $client := $realm.clients }}
+    {{- if has $adminApiScope ($client.defaultClientScopes | default list) }}
+    {{ join "\t" (list "admin-api-scope" $client.clientId) }}
+    {{- end }}
+    {{- end }}
+    {{- $older := list "groups-mapper" "oidc-group-membership-mapper" }}
+    {{- $claim := include "otterscale.keycloak.groupsClaim" . }}
+    {{- range $client := $realm.clients }}
+    {{- $ours := list }}
+    {{- range $m := $client.protocolMappers }}
+    {{- if eq (index $m.config "claim.name" | default "") $claim }}
+    {{- $ours = append $ours (printf "%s,%s" $m.name $m.protocolMapper) }}
+    {{- end }}
+    {{- end }}
+    {{- if and $.Values.harbor.enabled (eq $client.clientId $.Values.keycloakRealm.clients.harbor.id) }}
+    {{- $ours = append $ours (join "," $older) }}
+    {{- end }}
+    {{- if $ours }}
+    {{ join "\t" (concat (list "other-mappers" $client.clientId $claim) $ours) }}
+    {{- end }}
+    {{- end }}
+    {{- $plugin := include "otterscale.keycloak.groupClaimMapper" . }}
+    {{ join "\t" (list "plugin" $plugin) }}
+    {{- include "otterscale.keycloakSetup.mapperPlan" (dict "realm" $realm "type" $plugin) | nindent 4 }}
+    {{- if .Values.harbor.enabled }}
+    {{ join "\t" (concat (list "no-mapper" .Values.keycloakRealm.clients.harbor.id) $older) }}
+    {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otterscale.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak-setup
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ $deadline }}
+  template:
+    metadata:
+      labels:
+        {{- include "otterscale.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: keycloak-setup
+    spec:
+      restartPolicy: Never
+      {{- with .Values.keycloak.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keycloak-setup
+          {{- include "otterscale.keycloakSetup.image" . | nindent 10 }}
+          command: ["/bin/bash", "/etc/keycloak-setup/setup.sh"]
+          env:
+            {{- include "otterscale.keycloakSetup.clientEnv" . | nindent 12 }}
+            - name: KEYCLOAK_DEADLINE_SECONDS
+              value: {{ $deadline | quote }}
+            - name: KEYCLOAK_SETUP_CLIENT_FILE
+              value: /etc/keycloak-setup/setup-client.json
+            - name: KEYCLOAK_SETUP_CLIENT_ROLES
+              value: {{ include "otterscale.keycloakSetup.clientRoles" . | quote }}
+            - name: KEYCLOAK_REALM_MANAGEMENT
+              value: {{ include "otterscale.keycloak.realmManagementClient" . | quote }}
+            - name: KEYCLOAK_ADMIN_API_SCOPE
+              value: {{ include "otterscale.keycloak.adminApiScope" . | quote }}
+            - name: KEYCLOAK_SETUP_CLIENT_SECRET_NAME
+              value: {{ include "otterscale.keycloakSetup.clientSecretName" . | quote }}
+            - name: KEYCLOAK_ADMIN_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "otterscale.keycloak.envConfigMapName" . }}
+                  key: KC_BOOTSTRAP_ADMIN_USERNAME
+            # kcadm.sh reads the password from KC_CLI_PASSWORD, so it is never an
+            # argument either.
+            - name: KC_CLI_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "otterscale.keycloak.adminSecretName" . }}
+                  key: KC_BOOTSTRAP_ADMIN_PASSWORD
+            - name: KEYCLOAK_ADMIN_SECRET
+              value: {{ include "otterscale.keycloak.adminSecretName" . | quote }}
+            - name: KEYCLOAK_SETUP_MANUAL_STEPS
+              value: /etc/keycloak-setup/manual-steps.md
+            - name: KEYCLOAK_SETUP_MANUAL_STEPS_SOURCE
+              value: {{ include "otterscale.keycloakSetup.manualStepsSource" . | quote }}
+            - name: KEYCLOAK_SETUP_RELEASE
+              value: {{ .Release.Name | quote }}
+            - name: KEYCLOAK_SETUP_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: KEYCLOAK_SETUP_KEYCLOAK
+              value: {{ include "otterscale.keycloak.fullname" . | quote }}
+            - name: KEYCLOAK_CONSOLE_URL
+              value: {{ include "otterscale.keycloak.consoleURL" . | quote }}
+            - name: KEYCLOAK_WAIT_SECONDS
+              value: {{ .Values.keycloakSetup.waitSeconds | quote }}
+            - name: KEYCLOAK_SETUP_PLAN
+              value: /etc/keycloak-setup/plan.tsv
+            - name: KEYCLOAK_SETUP_LOG_COMMAND
+              value: {{ printf "kubectl -n %s logs job/%s" .Release.Namespace $name | quote }}
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          {{- with .Values.keycloakSetup.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: setup
+              mountPath: /etc/keycloak-setup
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: setup
+          configMap:
+            name: {{ $name }}
+        - name: tmp
+          emptyDir: {}
+{{- end }}

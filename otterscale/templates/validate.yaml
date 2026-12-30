@@ -65,6 +65,26 @@
   {{- fail "trustedCA.key must be set: it is the key inside the Secret holding the CA certificate" }}
 {{- end }}
 
+{{- if .Values.keycloak.enabled }}
+  {{- if not (contains "/opt/keycloak/conf/truststores" .Values.keycloak.extraVolumeMounts) }}
+    {{- fail "keycloak.extraVolumeMounts must mount /opt/keycloak/conf/truststores: without it Keycloak never reads the CA of an AD or LDAP server, and its users cannot log in. Values that set keycloak.extraVolumeMounts and keycloak.extraVolumes replace this chart's lists: add the truststore entry of both, from the chart's values.yaml" }}
+  {{- end }}
+  {{- $plugin := printf "%s.jar" (include "otterscale.keycloak.groupClaimMapper" .) }}
+  {{- if not (contains $plugin .Values.keycloak.extraInitContainers) }}
+    {{- fail (printf "keycloak.extraInitContainers must copy %s from the image ghcr.io/otterscale/keycloakify, 1.3.0 or later: without this plugin Keycloak starts and users log in, but nobody has the access given to a group by its ID. Values that set keycloak.extraInitContainers replace this chart's list: take the theme-provider entry from the chart's values.yaml" $plugin) }}
+  {{- end }}
+  {{- if not (contains (printf "/opt/keycloak/providers/%s" $plugin) .Values.keycloak.extraVolumeMounts) }}
+    {{- fail (printf "keycloak.extraVolumeMounts must mount /opt/keycloak/providers/%s: without this plugin Keycloak starts and users log in, but nobody has the access given to a group by its ID. Values that set keycloak.extraVolumeMounts replace this chart's list: add the entry with that mountPath from the chart's values.yaml" $plugin) }}
+  {{- end }}
+{{- end }}
+
+{{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled }}
+  {{- $wait := toString .Values.keycloakSetup.waitSeconds }}
+  {{- if not (regexMatch "^[1-9][0-9]*$" $wait) }}
+    {{- fail (printf "keycloakSetup.waitSeconds must be a positive whole number of seconds, got %q: the Keycloak setup job counts down from it, and stops at once on anything else" $wait) }}
+  {{- end }}
+{{- end }}
+
 {{- if .Values.harbor.enabled }}
   {{- if not .Values.harbor.externalURL }}
     {{- fail "harbor.externalURL must be set when harbor.enabled: it is the browser URL the Harbor OIDC redirect URIs and the harbor HTTPRoute hostname are built from" }}
@@ -79,6 +99,9 @@
   {{- end }}
   {{- if not .Values.harbor.existingSecretAdminPassword }}
     {{- fail "harbor.existingSecretAdminPassword must name the Secret this chart generates the admin password into" }}
+  {{- end }}
+  {{- if and .Values.keycloak.enabled (eq .Values.harborOIDC.adminGroup "admin") }}
+    {{- fail "harborOIDC.adminGroup must not be \"admin\": it also names the dashboard client role that makes Harbor admins, and the dashboard client's \"admin\" role already exists and makes its holders platform admins" }}
   {{- end }}
   {{- if and $trustedCA (not .Values.harbor.caBundleSecretName) }}
     {{- fail "harbor.caBundleSecretName must name the CA Secret too: harbor-core verifies Keycloak's certificate like the server and the dashboard do, and this deployment serves one they cannot verify from public roots alone" }}

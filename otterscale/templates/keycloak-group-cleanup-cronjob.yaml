@@ -1,0 +1,74 @@
+{{- if and .Values.keycloak.enabled .Values.keycloakSetup.enabled .Values.keycloakSetup.groupCleanup.enabled }}
+{{- $deadline := 3600 }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  # Kubernetes takes at most 52 characters.
+  name: {{ printf "%s-group-cleanup" (include "otterscale.keycloak.fullname" .) | trunc 52 | trimSuffix "-" }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "otterscale.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak-group-cleanup
+spec:
+  schedule: {{ .Values.keycloakSetup.groupCleanup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "otterscale.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: keycloak-group-cleanup
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 259200
+      activeDeadlineSeconds: {{ $deadline }}
+      template:
+        metadata:
+          labels:
+            {{- include "otterscale.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: keycloak-group-cleanup
+        spec:
+          restartPolicy: Never
+          {{- with .Values.keycloak.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: keycloak-group-cleanup
+              {{- include "otterscale.keycloakSetup.image" . | nindent 14 }}
+              command: ["/bin/bash", "/etc/keycloak-setup/group-cleanup.sh"]
+              env:
+                {{- include "otterscale.keycloakSetup.clientEnv" . | nindent 16 }}
+                - name: KEYCLOAK_DEADLINE_SECONDS
+                  value: {{ $deadline | quote }}
+                - name: KEYCLOAK_CHECK_GROUP
+                  value: {{ include "otterscale.keycloakSetup.checkGroup" . | quote }}
+                - name: GROUP_REMOVAL_DAYS
+                  value: "30"
+              terminationMessagePolicy: FallbackToLogsOnError
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              {{- with .Values.keycloakSetup.resources }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              volumeMounts:
+                - name: setup
+                  mountPath: /etc/keycloak-setup
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: setup
+              configMap:
+                name: {{ include "otterscale.keycloakSetup.name" . }}
+            - name: tmp
+              emptyDir: {}
+{{- end }}

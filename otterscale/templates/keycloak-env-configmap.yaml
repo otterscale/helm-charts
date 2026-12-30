@@ -2,7 +2,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "otterscale.keycloak.fullname" . }}-env
+  name: {{ include "otterscale.keycloak.envConfigMapName" . }}
   namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/component: keycloak
@@ -10,7 +10,7 @@ metadata:
     {{- include "otterscale.labels" . | nindent 4 }}
 data:
   KC_BOOTSTRAP_ADMIN_USERNAME: {{ .Values.keycloakRealm.auth.adminUser | quote }}
-  KC_HOSTNAME: {{ printf "%s%s" (include "otterscale.externalURL" .) (.Values.keycloak.http.relativePath | trimSuffix "/") | quote }}
+  KC_HOSTNAME: {{ printf "%s%s" (include "otterscale.externalURL" .) (include "otterscale.keycloak.relativePath" .) | quote }}
   KC_HOSTNAME_STRICT: "true"
   JAVA_OPTS_APPEND: >-
     -XX:+UseContainerSupport

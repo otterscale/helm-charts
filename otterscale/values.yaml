@@ -70,6 +70,10 @@ server:
   replicas: 1
   image:
     repository: ghcr.io/otterscale/otterscale
+    # Versions up to v1.6.2 put oidc: before a group ID, so the access given to a
+    # group by its ID needs a later one. They also take groups from tokens
+    # that the plugin does not touch: ID tokens of the dashboard client, and tokens
+    # of clients that you add.
     tag: v1.6.1
     pullPolicy: IfNotPresent
 
@@ -112,7 +116,8 @@ dashboard:
 
 # Seeded into files/keycloak-realm.json. The subchart reads none of this.
 # Seeded ONCE: --import-realm skips a realm that already exists, so nothing here
-# reaches a realm that is already there. See externalURL.
+# reaches a realm that is already there. See externalURL. Only the few settings
+# keycloakSetup lists are brought to an existing realm.
 # Every password: empty = reuse on upgrade, else generate.
 keycloakRealm:
   name: otterscale
@@ -131,6 +136,39 @@ keycloakRealm:
     harbor:
       id: otterscale-harbor
       secret: ""
+
+# A Job on every install and upgrade that brings the realm to settings
+# keycloakRealm cannot reach once the realm exists: the roles claim takes only
+# the dashboard client's roles; the dashboard client has the default client
+# scope kc-admin-api, moved out of its optional ones when it is there; the
+# groups claim has the IDs of the user's groups; and, with Harbor, Harbor's
+# admin role. It changes only what differs. When it cannot, also when Keycloak
+# runs without the plugin that writes the IDs, the install or upgrade fails.
+# Logs in as the realm's client otterscale-keycloak-setup, which it makes with
+# the admin password when missing. Runs only with keycloak.enabled. See
+# "Keycloak setup job" in README.md for what it sets, how it logs in, its
+# failures, and the settings to make by hand without it.
+keycloakSetup:
+  # false = for a Keycloak you manage yourself; make the settings by hand.
+  enabled: true
+  # How long to wait for Keycloak to answer, and to have the plugin and the client
+  # scope kc-admin-api: a positive whole number of seconds, and the render fails on
+  # anything else. Give Helm a longer --timeout than this + 300 seconds; see "When
+  # it fails" in README.md.
+  waitSeconds: 600
+  # Also for the pods of groupCleanup.
+  resources: {}
+  # A CronJob, with the same client, that deletes the Keycloak groups of an AD
+  # or LDAP server that have been missing from it for 30 days, where a group
+  # mapper names groups by objectGUID or entryUUID. It also marks the groups of
+  # the server that have another kind of name, as after someone renamed them while
+  # Keycloak ran without the plugin, and turns off a setting of the connection
+  # that deletes users. See "Groups gone from the directory" in README.md.
+  groupCleanup:
+    enabled: true
+    # Once a day: it counts days, not runs. In the time zone of the cluster's
+    # kube-controller-manager.
+    schedule: "17 3 * * *"
 
 keycloakPostgres:
   image:
@@ -153,8 +191,14 @@ harborOIDC:
   enabled: true
   scope: "openid,profile,email"
   autoOnboard: true
-  groupsClaim: "groups"
-  adminGroup: "harbor_admin" # members become Harbor admins
+  # Harbor reads its groups from the claim "groups", which files/keycloak-realm.json
+  # fills. For an upgrade: a groupsClaim that an older values file still sets
+  # here is ignored.
+
+  # adminGroup names both a Keycloak group and the dashboard client role
+  # assigned to it; holders of the role become Harbor admins. Not "admin": that
+  # dashboard client role already makes its holders platform admins.
+  adminGroup: "harbor_admin"
   # INTERNAL WIRING: must match harbor.core.extraEnvVars.
   configSecretName: "otterscale-harbor-oidc-config"
 
@@ -177,6 +221,11 @@ valkey:
 
 keycloak:
   enabled: true
+  # keycloakSetup needs 26.8.2: the subchart's 26.8.1 has no kc-admin-api scope.
+  # Change it together with the keycloakify image in extraInitContainers, whose
+  # plugin is built for one Keycloak version and may keep another from starting.
+  image:
+    tag: "26.8.2"
   podLabels: {}
 
   http:
@@ -221,12 +270,15 @@ keycloak:
     - secretRef:
         name: {{ include "keycloak.fullname" . }}-admin
 
-  # cp's destination must match the theme subPath below.
+  # Copies the login theme and the plugin that puts group IDs in tokens. The file
+  # names must match the subPaths below. The render fails without the copy or the
+  # mount of the plugin, since Keycloak would start and let users log in, but
+  # nobody would have the access given to a group by its ID.
   extraInitContainers: |
     - name: theme-provider
-      image: ghcr.io/otterscale/keycloakify:1.2.7
+      image: ghcr.io/otterscale/keycloakify:1.3.0
       imagePullPolicy: IfNotPresent
-      command: ["cp", "/otterscale-theme.jar", "/otterscale-theme/otterscale-theme.jar"]
+      command: ["cp", "/otterscale-theme.jar", "/otterscale-group-claim-mapper.jar", "/otterscale-theme/"]
       volumeMounts:
         - name: theme-import-volume
           mountPath: /otterscale-theme
@@ -240,13 +292,30 @@ keycloak:
       mountPath: "/opt/keycloak/providers/otterscale-theme.jar"
       subPath: "otterscale-theme.jar"
       readOnly: true
+    - name: theme-import-volume
+      mountPath: "/opt/keycloak/providers/otterscale-group-claim-mapper.jar"
+      subPath: "otterscale-group-claim-mapper.jar"
+      readOnly: true
+    - name: truststore
+      mountPath: "/opt/keycloak/conf/truststores"
+      readOnly: true
 
+  # truststore: the CAs Keycloak trusts besides the public ones, such as the
+  # one of an LDAPS server. Keycloak loads every file of that folder
+  # when it starts. Not a value, since an upgrade that brings its own values
+  # would drop it: make the Secret by hand, see "Trusting a directory's CA" in
+  # README.md. optional: without the Secret Keycloak starts with an empty
+  # folder.
   extraVolumes: |
     - name: realm-import-volume
       secret:
         secretName: {{ include "keycloak.fullname" . }}-realm
     - name: theme-import-volume
       emptyDir: {}
+    - name: truststore
+      secret:
+        secretName: {{ include "keycloak.fullname" . }}-truststore
+        optional: true
 
 harbor:
   enabled: true
