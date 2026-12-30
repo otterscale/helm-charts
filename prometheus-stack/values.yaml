@@ -211,7 +211,7 @@ kube-prometheus-stack:
       image:
         registry: quay.io
         repository: prometheus/prometheus
-        tag: v3.16.0
+        tag: v3.17.0
       listenLocal: true
       alertingEndpoints:
         - namespace: monitoring
