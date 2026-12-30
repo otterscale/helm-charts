@@ -377,8 +377,8 @@ configure() {
 }
 
 # With several replicas, old Keycloaks answer some requests until the upgrade has
-# replaced them all, and any step can fail on that. So once one has answered, only
-# the time limits the attempts.
+# replaced them all, and any step can fail on that. So once the scope or the plugin
+# was missing, only the time limits the attempts.
 #
 # The reason comes last: the pod's termination message is the log's last lines.
 main() {
