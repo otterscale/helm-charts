@@ -153,7 +153,7 @@ The Job stays for up to 3 days: the CronJob counts it among the runs it keeps, t
 
 ### Changing a group of a directory
 
-Rename, move or delete a group of AD or LDAP there, and add its members there. In Keycloak, the [plugin](#the-groups-claim) refuses all of this for the groups of the directory, and the error names the group. Such a change would not reach the directory. After a rename, a move or a delete, Keycloak would make the group again with another ID, and its members would lose the access given to it.
+Rename, move or delete a group of AD or LDAP there, and add its members there. In Keycloak, the [plugin](#the-groups-claim) refuses all of this for the groups of the directory, and the error names the group. It also refuses to move another group into one of these, or to add a member to a group inside it, as the members of such a group get its access too. Such a change would not reach the directory. After a rename, a move or a delete, Keycloak would make the group again with another ID, and its members would lose the access given to it.
 
 The plugin knows these groups by their name, an `objectGUID` or `entryUUID`, and by their attribute `distinguishedName` or `entryDN`, spelled exactly like this. Set both fields of the group mapper as [Connecting AD or LDAP](#connecting-ad-or-ldap) says.
 
