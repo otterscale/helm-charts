@@ -31,7 +31,7 @@ clean:
 	@rm -rf $(addprefix $(ROOT)/,$(addsuffix /charts,$(CHARTS)))
 	@echo "removed vendored charts/ directories"
 
-## test: render tests (needs helm and python3 with PyYAML)
+## test: run tests/test_*.py (tests/README.md lists what they need)
 # The subcharts of prometheus-stack and otterscale are not committed; fetch
 # them once if they are missing (needs their repos added, see tests/README.md).
 test:
