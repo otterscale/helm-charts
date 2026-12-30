@@ -111,7 +111,7 @@ def run_script(docs, pod, name, state, lines=None, **env):
                 full[e["name"]] = value_of(docs, kind, ref["name"], ref["key"])
         full.update(env)
         r = subprocess.run(["bash", "-c", 'SCRIPT_PID=$$ exec bash "$0"', os.path.join(tmp, script)],
-                           env=full, capture_output=True, text=True)
+                           env=full, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
         assert not r.stderr, (r.stdout, r.stderr)
         with open(os.path.join(tmp, "changes")) as f:
             changes = f.read().splitlines()

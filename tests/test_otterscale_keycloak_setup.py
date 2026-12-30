@@ -591,6 +591,15 @@ def check_script_tries_until_the_time_is_up_while_older_keycloaks_answer():
     assert status == 0 and keycloak_setup_sorted(realm) == keycloak_setup_sorted(REALM), log
     assert len([line for line in log if line.startswith("attempt ")]) == 4, log
 
+    lasting = copy.deepcopy(REALM)
+    lasting["serverinfo"] = [serverinfo(*(t for t in MAPPER_TYPES if t != PLUGIN)), serverinfo(*MAPPER_TYPES)]
+    for mapper in lasting[f"clients/id-{HARBOR}/protocol-mappers/models"]:
+        if mapper["name"] == "group-claim-mapper":
+            mapper["protocolMapper"] = "oidc-hardcoded-claim-mapper"
+    status, log, _, _ = keycloak_setup_run(lasting, KEYCLOAK_WAIT_SECONDS="10", KEYCLOAK_DEADLINE_SECONDS="85")
+    assert status == 1 and "it is not a otterscale-group-claim-mapper mapper" in log[-1], log
+    assert len([line for line in log if line.startswith("attempt ")]) > 2, log
+
 
 def check_script_puts_changed_mappers_back():
     realm = copy.deepcopy(REALM)
