@@ -66,7 +66,7 @@ def check_dns_host_is_tls_passthrough():
     l = tunnel_listener(d)
     assert l["protocol"] == "TLS", l
     assert l["hostname"] == "tunnel.example.com", l
-    # No port in the URL: 443, shared with the HTTPS listeners by SNI.
+    # No port in the URL = 443, shared with the HTTPS listeners by SNI.
     assert l["port"] == 443, l
     assert l["tls"] == {"mode": "Passthrough"}, l
     assert l["allowedRoutes"]["kinds"] == [{"kind": "TLSRoute"}], l
@@ -76,7 +76,6 @@ def check_dns_host_is_tls_passthrough():
 
 
 def check_service_type_still_follows_values():
-    # gateway.enabled leaves the Service type alone: it is still tunnel.type.
     d = docs(*IP, *ON, "--set", "tunnel.externalURL=https://192.0.2.1:8300")
     assert find(d, "Service", SERVICE)["spec"]["type"] == "NodePort"
     d = docs(*IP, *ON, "--set", "tunnel.externalURL=https://192.0.2.1:8300", "--set", "tunnel.type=ClusterIP")
@@ -93,7 +92,7 @@ def check_ip_on_https_port_fails():
 
 
 def check_dns_next_to_ip_listener_fails():
-    # externalURL is an IP: its listener has no hostname and takes all of 443.
+    # With an IP externalURL, its listener has no hostname and takes all of 443.
     err = fails(*IP, *ON, "--set", "tunnel.externalURL=https://tunnel.example.com")
     assert "externalURL is an IP" in err, err
 

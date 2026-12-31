@@ -12,14 +12,10 @@ app.kubernetes.io/version: {{ . | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
-{{- /*
-One HelmRelease. Takes (dict "root" $ "release" <agent or flux block>); the
-shared settings come from root.Values.
-*/}}
+{{- /* One HelmRelease. Args (dict): root ($), release (the agent or flux block). */}}
 {{- define "otterscale-agent-flux.helmrelease" -}}
 {{- $root := .root }}
 {{- $rel := .release }}
-{{- /* Both charts live in the modules repository; nothing here is tenant-specific. */}}
 {{- $modulesRepoName := "modules" }}
 {{- $modulesRepo := index $root.Values.repositories $modulesRepoName }}
 apiVersion: helm.toolkit.fluxcd.io/v2

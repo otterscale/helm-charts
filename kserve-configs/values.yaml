@@ -1,9 +1,8 @@
 llmisvcConfigs:
   enabled: true
 
-  # Each entry rewrites `from` (the image reference hardcoded in
-  # files/llmisvcconfigs/resources.yaml) to repository:tag[@digest].
-  # Rendering fails if `from` no longer appears in that file.
+  # Rewrites `from`, an image in files/llmisvcconfigs/resources.yaml, to
+  # repository:tag[@digest]. Fails if `from` is not found there.
   images:
     llmdCuda:
       from: ghcr.io/llm-d/llm-d-cuda:v0.9.0

@@ -1,9 +1,5 @@
 {{- if index .Values "kube-prometheus-stack" "enabled" }}
-{{- /*
-values.yaml and the otterscale agent name objects by the default release name,
-namespace and object names. Anything that changes them breaks every guard, so
-refuse to render.
-*/ -}}
+{{- /* values.yaml and the otterscale agent hardcode the default names, so refuse to change them. */ -}}
 {{- $kps := index .Values "kube-prometheus-stack" }}
 {{- range $key, $v := dict
   "fullnameOverride" $kps.fullnameOverride
@@ -20,10 +16,7 @@ refuse to render.
     {{- fail (printf "kube-prometheus-stack.%s must stay unset (got %v): the kube-rbac-proxy values and the otterscale agent name objects by the default names" $key $v) }}
   {{- end }}
 {{- end }}
-{{- /*
-The auth-delegator binding names the default ServiceAccounts; this mirrors the
-subchart's serviceAccountName helpers.
-*/ -}}
+{{- /* Mirrors the subchart's serviceAccountName helpers. */ -}}
 {{- range $component := list "prometheus" "alertmanager" }}
   {{- $sa := dig $component "serviceAccount" dict $kps }}
   {{- $want := printf "prometheus-stack-kube-prom-%s" $component }}

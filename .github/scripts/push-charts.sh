@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Push the packages of chart-releaser to GHCR, each version only once: helm push
-# replaces a version that is already there, without a warning.
+# Push chart-releaser's packages to GHCR, each version only once: helm push
+# silently replaces an existing version.
 set -euo pipefail
 shopt -s nullglob
 
@@ -14,7 +14,7 @@ fail() {
 git fetch --tags --quiet
 for pkg in .cr-release-packages/*.tgz; do
   tag="$(basename "${pkg}" .tgz)"
-  # chart-releaser tags a new version at the commit whose run releases it.
+  # chart-releaser tags a version at the commit that releases it.
   if ! released_at="$(git rev-parse --quiet --verify "refs/tags/${tag}^{commit}")"; then
     fail "${tag} is not pushed: it has no tag, so chart-releaser did not release it."
     continue

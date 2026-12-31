@@ -1,8 +1,5 @@
-"""otterscale-agent reaches Prometheus through prometheus-stack's kube-rbac-proxy:
-over https with its own ServiceAccount token, verifying the proxy against the
-CA in prometheus-stack's TLS Secret. Its defaults must name what
-prometheus-stack actually renders, and the chart grants exactly what that
-path needs."""
+"""The agent reaches Prometheus through prometheus-stack's kube-rbac-proxy: its
+defaults name what that chart renders, and it is granted only what that needs."""
 import os
 import sys
 
@@ -36,7 +33,7 @@ def check_env():
 def check_rbac():
     d = docs()
     rules = find(d, "ClusterRole", "otterscale-agent-metrics")["rules"]
-    # kube-rbac-proxy maps a GET query to get and a POST one to create.
+    # kube-rbac-proxy: GET = get, POST = create.
     assert {"apiGroups": ["monitoring.coreos.com"], "resources": ["prometheuses/api"],
             "resourceNames": [PROM], "verbs": ["get", "create"]} in rules, rules
     assert {"apiGroups": [""], "resources": ["secrets"],
@@ -44,7 +41,6 @@ def check_rbac():
     crb = find(d, "ClusterRoleBinding", "otterscale-agent-metrics")
     assert crb["roleRef"]["name"] == "otterscale-agent-metrics"
     assert crb["subjects"] == [{"kind": "ServiceAccount", "name": RELEASE, "namespace": NS}], crb["subjects"]
-    # The impersonation role stays as it was.
     assert find(d, "ClusterRole", RELEASE)["rules"] == [
         {"apiGroups": [""], "resources": ["users", "groups"], "verbs": ["impersonate"]}]
 
@@ -59,8 +55,7 @@ def check_defaults_match_prometheus_stack():
 
 
 def check_validate():
-    # An empty URL would not turn the proxy off: the agent reads an empty
-    # environment variable as unset and falls back to its built-in default.
+    # Empty would not turn the proxy off: the agent falls back to its default.
     r = helm("--set", "metrics.prometheusURL=")
     assert r.returncode != 0 and "metrics.prometheusURL" in r.stderr, r.stderr[:200]
     r = helm("--set", "metrics.prometheusURL=prometheus:9090")

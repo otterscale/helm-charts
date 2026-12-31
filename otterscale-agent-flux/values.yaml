@@ -1,24 +1,16 @@
-# The HelmReleases that have Flux install otterscale-agent, and take over Flux
-# itself. Shared settings first, then one block per release.
-
-# The chart repositories this chart creates, one HelmRepository per entry; the
-# map key is the object's name. The releases below always pull from modules,
-# which is the only entry they need; the rest are sources for the HelmReleases
-# created elsewhere.
+# One HelmRepository per entry, named after its key. The releases below only use
+# modules; the rest serve HelmReleases created elsewhere.
 repositories:
   modules:
-    # An oci:// URL switches the HelmRepository to type oci.
+    # oci:// switches the HelmRepository to type oci.
     url: https://otterscale.github.io/helm-charts
-    # How often the index is refetched. A new chart version is picked up no
-    # sooner than this.
+    # How often the index is refetched, so how soon a new version is seen.
     interval: 1h
-    # Secret holding the credentials for a private mirror; empty for none.
+    # Secret with the credentials for a private mirror.
     secretRef: ""
-    # Extra labels merged onto the HelmRepository, e.g. tenant.otterscale.io/from-harbor:
-    # "true" to mark a repository backed by an OtterScale-managed Harbor.
+    # Extra HelmRepository labels, e.g. tenant.otterscale.io/from-harbor: "true"
+    # for an OtterScale-managed Harbor.
     labels: {}
-  # The operator charts. Nothing in this chart pulls from this repository; it
-  # is a source for the HelmReleases created elsewhere.
   operators:
     url: oci://192.0.2.1:8443/operators
     interval: 1h
@@ -26,8 +18,8 @@ repositories:
     labels:
       tenant.otterscale.io/from-harbor: "true"
 
-# Every release runs as this ServiceAccount. The flux chart creates it and its
-# admission policy rejects any other name in this namespace.
+# Created by the flux chart, whose admission policy rejects any other name in
+# this namespace.
 serviceAccountName: platform-deployer
 
 interval: 10m
@@ -40,22 +32,18 @@ upgrade:
   remediation:
     retries: 3
 
-# One block per HelmRelease. name is both the HelmRelease and the Helm release
-# name, and must differ from this chart's own release name: two Helm releases
-# cannot share a name in one namespace. values and valuesFrom are the target
-# chart's own values, passed through untouched; valuesFrom is merged on top of
-# values, in order, same shape as HelmRelease spec.valuesFrom.
+# One block per HelmRelease. name is also the Helm release name and must differ
+# from this chart's own. values and valuesFrom are passed to the target chart as
+# is; inline values override valuesFrom.
 
 agent:
   enabled: true
-  # The agent chart names its resources after the release, so keep the chart
-  # name in it.
+  # Keep the chart name in it: the agent chart names its resources after it.
   name: otterscale-agent
   chart: otterscale-agent
   version: ""
-  # The join token and Harbor robot secret are required by the agent chart;
-  # inline values land in this Helm release and in the HelmRelease object, so
-  # prefer valuesFrom for them.
+  # Must supply the join token and the Harbor robot secret. Prefer valuesFrom:
+  # inline values are stored in the Helm release and the HelmRelease.
   values: {}
     # agent:
     #   serverURL: "https://otterscale.example.com/api/"
@@ -73,20 +61,16 @@ agent:
     #   name: otterscale-agent-values
     #   valuesKey: values.yaml
 
-# Flux itself. The flux chart still has to be installed by hand first: nothing
-# reconciles a HelmRelease until its controllers and CRDs exist. Once this is
-# on, bump flux.version here instead of running `helm upgrade` on the flux
-# release: helm-controller re-applies its own spec over a manual upgrade.
+# Flux itself. Install the flux chart by hand first, then bump version here
+# instead of running `helm upgrade`: helm-controller reverts manual upgrades.
 flux:
   enabled: true
-  # The Helm release name the flux chart was installed as. helm-controller
-  # takes that release over only under its exact name; any other name is a
-  # second install of the same resources, which fails.
+  # Must be the release name flux was installed as; any other name is a second
+  # install of the same resources, which fails.
   name: flux
   chart: flux
   version: ""
-  # helm-controller does not inherit the values the release was installed
-  # with; whatever was passed to that install goes here too, or the first
-  # reconcile is an upgrade back to the chart defaults.
+  # Repeat the values passed to that install, or the first reconcile resets them
+  # to the chart defaults.
   values: {}
   valuesFrom: []

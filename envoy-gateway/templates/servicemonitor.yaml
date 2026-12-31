@@ -1,8 +1,4 @@
-{{- /*
-Gated on the CRDs rather than a module dependency: envoy-gateway is the
-platform's entry point and must not wait on prometheus-stack. The
-prometheus-operator CRDs are installed at the start of the release.
-*/}}
+{{- /* Gated on the CRDs, not a module dependency: envoy-gateway must not wait on prometheus-stack. */}}
 {{- $sm := .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor" }}
 {{- $pm := .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor" }}
 {{- if and $sm (index .Values "gateway-helm" "enabled") }}
@@ -18,7 +14,7 @@ spec:
       honorTimestamps: false
       interval: 15s
       path: /metrics
-      # deployment.ports in the gateway-helm subchart; 19001 on the control plane.
+      # 19001, from the gateway-helm subchart.
       port: metrics
       scrapeTimeout: 15s
   namespaceSelector:
@@ -41,7 +37,7 @@ spec:
       honorTimestamps: false
       interval: 15s
       path: /metrics
-      # controller.service.ports in the ai-gateway-helm subchart; 8080.
+      # 8080, from the ai-gateway-helm subchart.
       port: http-metrics
       scrapeTimeout: 15s
   namespaceSelector:
@@ -54,9 +50,8 @@ spec:
 {{- end }}
 {{- if and $pm (index .Values "ai-gateway-helm" "enabled") }}
 ---
-# Data plane: gen_ai_* usage metrics from the ext_proc sidecar that the
-# ai-gateway controller injects into the Envoy proxy pods of the kserve/external
-# Gateway. No Service fronts these pods, hence a PodMonitor.
+# gen_ai_* metrics from the ext_proc sidecar in the kserve/external Gateway's
+# Envoy pods. A PodMonitor, because no Service fronts them.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -75,8 +70,8 @@ spec:
       path: /metrics
       interval: 15s
       metricRelabelings:
-        # Rewrite namespace to the leading part of tenant_id (<ns>.<ApiKey>) so
-        # prometheus-tenancy can scope each workspace's usage.
+        # tenant_id is <ns>.<ApiKey>; set namespace to <ns> so prometheus-tenancy
+        # can scope usage per workspace.
         - sourceLabels: [tenant_id]
           regex: '([^.]+)\..*'
           targetLabel: namespace

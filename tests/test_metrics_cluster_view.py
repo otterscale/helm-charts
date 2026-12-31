@@ -1,6 +1,5 @@
-"""otterscale-agent ships otterscale:metrics-cluster-view: the one attribute the
-OtterScale server checks for cluster-scope metrics (internal/core/access.go,
-ClusterMetricsAccess), granted to nobody by default."""
+"""otterscale:metrics-cluster-view matches the rule the OtterScale server checks
+(internal/core/access.go, ClusterMetricsAccess) and is bound to nobody."""
 import os
 import sys
 
@@ -29,9 +28,7 @@ def check_rule_matches_server():
 
 
 def check_rule_ignores_prometheus_name():
-    # The server checks a fixed name, so the role must not follow the agent's
-    # own metrics.prometheusName: not when it is overridden, and not as [""]
-    # when an http prometheusURL leaves it empty.
+    # The server checks a fixed name, so the role ignores metrics.prometheusName.
     for extra in (
         ["--set", "metrics.prometheusName=custom-prometheus"],
         ["--set", "metrics.prometheusURL=http://prometheus.monitoring.svc:9090", "--set", "metrics.prometheusName="],
@@ -47,7 +44,7 @@ def check_bound_to_nobody():
 
 
 def check_name_is_fixed():
-    # Operators bind it by this name on every cluster; it must not follow the release name.
+    # Operators bind it by this name on every cluster.
     find(docs("other-release"), "ClusterRole", NAME)
 
 

@@ -1,7 +1,5 @@
-"""nodeSelector, tolerations and affinity reach every pod the two otterscale
-charts own: the agent and the tenant operator in otterscale-agent, and the
-Keycloak Postgres in otterscale (server and dashboard already had them). Unset,
-nothing is added: the tenant operator's install.yaml passes through as text."""
+"""nodeSelector, tolerations and affinity reach the agent, the tenant operator and
+Keycloak Postgres; unset, nothing is added."""
 import json
 import os
 import sys
@@ -95,8 +93,7 @@ def check_keycloak_postgres_placed():
 
 
 if __name__ == "__main__":
-    # Fails fast if the chart stops rendering with only the tenant operator's
-    # tolerations set, which takes the single-field path through the template.
+    # Covers the single-field path through the template.
     r = template("otterscale-agent", AGENT, NS, *AGENT_REQUIRED,
                  "--set-json", f"tenantOperator.tolerations={json.dumps(TOLERATIONS)}")
     if r.returncode != 0:

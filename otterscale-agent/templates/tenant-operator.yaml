@@ -13,11 +13,7 @@
 {{- end }}
 {{- $content = $content | replace $image.from $ref }}
 {{- end }}
-{{- /*
-Scheduling lands on the operator's Deployment only. That one document is
-parsed and written back; every other document passes through as text, and
-with no scheduling value set the file passes through untouched.
-*/}}
+{{- /* Scheduling applies to the operator's Deployment only; other documents pass through as text. */}}
 {{- $sched := dict }}
 {{- with .Values.tenantOperator.nodeSelector }}{{ $_ := set $sched "nodeSelector" . }}{{ end }}
 {{- with .Values.tenantOperator.tolerations }}{{ $_ := set $sched "tolerations" . }}{{ end }}
@@ -53,8 +49,7 @@ with no scheduling value set the file passes through untouched.
 apiVersion: v1
 kind: Secret
 metadata:
-  # INTERNAL WIRING: the name is read by files/tenant-operator/install.yaml and
-  # by the operator itself, so it cannot carry the release name.
+  # INTERNAL WIRING: fixed name, read by install.yaml and the operator itself.
   name: tenant-operator-secret
   namespace: {{ .Release.Namespace }}
   labels:
@@ -69,7 +64,7 @@ stringData:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  # INTERNAL WIRING: same, see OperatorConfigName in the operator's source.
+  # INTERNAL WIRING: fixed name, OperatorConfigName in the operator's source.
   name: tenant-operator-config
   namespace: {{ .Release.Namespace }}
   labels:

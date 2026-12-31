@@ -1,11 +1,8 @@
 #!/bin/sh
-# Emits otterscale.io/aidaptiv=true for the NFD local source when the LVM volume
-# group "vg_aidaptiv" is defined on the host — detected even when no logical
-# volume is active. POSIX sh (Alpine-friendly).
-#
-# vgs(8) must read the PVs, so it runs against the host: inside the pod via the
-# host mount namespace (nsenter -t 1 -m, needs a privileged pod with hostPID);
-# on a plain host it falls back to vgs on PATH (run with sudo).
+# Prints otterscale.io/aidaptiv=true for NFD's local source when the host has
+# the LVM volume group vg_aidaptiv, active or not. POSIX sh, for Alpine.
+# vgs must run on the host: via nsenter from a privileged hostPID pod, or
+# directly with sudo.
 
 set -eu
 

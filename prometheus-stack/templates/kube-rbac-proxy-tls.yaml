@@ -1,5 +1,5 @@
 {{- if index .Values "kube-prometheus-stack" "enabled" }}
-{{- /* One CA for every guard, so Prometheus and the otterscale agent verify them all with one ca.crt. */ -}}
+{{- /* One CA for every guard, so clients need a single ca.crt. */ -}}
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
@@ -33,7 +33,7 @@ metadata:
 spec:
   ca:
     secretName: prometheus-stack-kube-rbac-proxy-ca
-{{- /* The Service each guard sits behind; serverName in the values is <service>.<namespace>.svc. */}}
+{{- /* The guarded Services; serverName in the values is <service>.<namespace>.svc. */}}
 {{- range list "prometheus-stack-kube-prom-prometheus" "prometheus-stack-kube-prom-alertmanager" "prometheus-stack-kube-state-metrics" "prometheus-stack-prometheus-node-exporter" }}
 ---
 apiVersion: cert-manager.io/v1

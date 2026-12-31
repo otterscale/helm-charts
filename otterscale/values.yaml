@@ -1,12 +1,9 @@
-# REQUIRED. https, and a different host from harbor.externalURL.
-# Fixed at install time: --import-realm skips a realm that already exists, so
-# changing this later leaves the Keycloak clients' redirectUris on the old host
-# and every login fails. Changing it means rebuilding the realm.
+# REQUIRED. https; must differ from harbor.externalURL by host or port.
+# Fixed at install: --import-realm skips an existing realm, so changing this
+# later breaks every login until the realm is rebuilt.
 externalURL: ""
 
-# What the dashboard shows as its version (PUBLIC_APP_VERSION). Set it to a
-# release's version code.
-# Empty = the server and dashboard image tags, "<server> / <dashboard>".
+# Version shown in the dashboard. Empty = "<server tag> / <dashboard tag>".
 releaseVersion: ""
 
 # Needs Gateway API >= v1.5 and Envoy Gateway >= v1.8 (ListenerSet).
@@ -15,51 +12,41 @@ expose:
     name: "otterscale-gateway"
     namespace: "envoy-gateway-system"
 
-  # Two HTTPS listeners on that Gateway, sharing this certificate:
-  # "https-hci" (dashboard, server API, Keycloak) on this port, and
-  # "https-harbor" on harbor.externalURL's port. Both only accept HTTPRoutes
-  # from this release's namespace.
-  # Each listener's hostname is the host of its externalURL. With DNS names it
-  # only takes those names, and other ListenerSets can use the same port for
-  # any other name, with or without a hostname.
-  # With an IP it sets no hostname, since a client that dials an IP sends no
-  # SNI to match one. It then takes every name on its port: another
-  # ListenerSet on that port without a hostname conflicts with it, and the
-  # one created first wins. Theirs must set a hostname or use another port.
+  # Two HTTPS listeners sharing this certificate: "https-hci" (dashboard, API,
+  # Keycloak) on this port, "https-harbor" on harbor.externalURL's port. Both
+  # accept only HTTPRoutes from this release's namespace.
+  # With an IP URL the listener has no hostname and takes the whole port: any
+  # other ListenerSet there must set a hostname or use another port.
   listener:
     port: "" # empty = 443
     tls:
-      # auto   = cert-manager signs it (cert-manager must already be installed)
-      # secret = you supply it
+      # auto = signed by cert-manager (must be installed); secret = you supply it
       certSource: auto
       auto:
         secretName: "otterscale-tls"
         caSecretName: "otterscale-ca"
         subjectAltNames: [] # empty = the hosts from the two externalURLs
       secret:
-        # Keys: "tls.crt", "tls.key"
+        # Keys: tls.crt, tls.key
         secretName: "otterscale-tls"
 
-# The server and the dashboard call Keycloak over externalURL, so a private CA
-# has to be trusted inside them or the server will not start.
-# Empty is right for a public CA and for certSource "auto"; set it only for a
-# Secret this chart did not create.
+# CA the server and dashboard trust when calling Keycloak over externalURL.
+# Set only for a private CA this chart did not create; empty for a public CA
+# or certSource "auto".
 trustedCA:
   secretName: ""
   key: "ca.crt"
 
-# Root secret for issuing agent join tokens. The registration endpoint is
-# unauthenticated, so without it any caller could claim any cluster.
-# Empty = generated, reused on upgrade. Changing it invalidates every token
-# already handed to an agent.
+# Root secret for agent join tokens. Empty = generated, reused on upgrade.
+# Changing it invalidates every token already issued.
 joinSecret: ""
 
-# Agents dial externalURL; its host is the only SAN of the server's tunnel
-# certificate, so changing it means changing every agent's tunnelServerURL.
+# Agents dial externalURL. Its host is the tunnel certificate's only SAN, so
+# changing it means updating every agent's tunnelServerURL.
 tunnel:
   externalURL: "" # REQUIRED, e.g. https://<node>:<nodePort>
-  # Serve the tunnel on expose.gateway without terminating its mTLS:
-  # TLS passthrough for a DNS host, TCP on a port of its own for an IP.
+  # Serve the tunnel on expose.gateway without terminating its mTLS: TLS
+  # passthrough for a DNS host, TCP on its own port for an IP.
   gateway:
     enabled: false
   type: NodePort # ClusterIP with gateway.enabled
@@ -101,23 +88,18 @@ dashboard:
   affinity: {}
   terminationGracePeriodSeconds: 30
   env: []
-  # The dashboard reaches the server and valkey by 4-dot FQDNs. Under the
-  # default ndots:5 each lookup first walks the search domains, and the one
-  # inherited from the host goes to the upstream DNS: a slow or unreachable
-  # upstream then outlasts the dashboard's 10s timeout and no resources show.
-  # Unset = ndots "2". Anything else replaces it whole; {} = the cluster's
-  # resolv.conf as is. Not defaulted here: Helm merges a {} override with a
-  # default map, so {} could never turn it off.
+  # Unset = ndots "2": FQDN lookups skip the search domains, where a slow
+  # upstream DNS would outlast the dashboard's 10s timeout.
+  # Any value replaces it whole; {} = the cluster's resolv.conf. Not defaulted
+  # here, because Helm would merge {} with the default.
   dnsConfig:
 
-# Seeded into files/keycloak-realm.json. The subchart reads none of this.
-# Seeded ONCE: --import-realm skips a realm that already exists, so nothing here
-# reaches a realm that is already there. See externalURL.
-# Every password: empty = reuse on upgrade, else generate.
+# Seeds files/keycloak-realm.json once; an existing realm is never updated.
+# Empty password or secret = reused on upgrade, else generated.
 keycloakRealm:
   name: otterscale
 
-  # Empty = the theme's built-in OtterScale logo.
+  # Empty = the theme's OtterScale logo.
   displayNameHtml: ""
 
   auth:
@@ -150,8 +132,7 @@ keycloakPostgres:
     size: 20Gi
 
 # Rendered into a Secret harbor-core reads as CONFIG_OVERWRITE_JSON. Not
-# harbor.core.configureUserSettings: Helm cannot template a subchart value, and
-# this JSON embeds a generated client secret.
+# harbor.core.configureUserSettings: it cannot carry the generated client secret.
 harborOIDC:
   enabled: true
   scope: "openid,profile,email"
@@ -171,7 +152,7 @@ valkey:
   auth:
     enabled: true # off in the subchart by default
     # INTERNAL WIRING: Secret from templates/valkey-secret.yaml, keyed by ACL
-    # username. tpl'd in the SUBCHART's context, so only .Release.Name is safe.
+    # username. tpl'd in the subchart's context: only .Release.Name is safe.
     usersExistingSecret: "{{ .Release.Name }}-valkey-auth"
     aclUsers:
       # Must be listed, or the user is dropped and anyone can connect.
@@ -202,9 +183,8 @@ keycloak:
     hostname: otterscale-keycloak-postgres
     port: 5432
 
-  # ── To the end of this block: tpl'd in the SUBCHART's context ──
+  # Everything below is tpl'd in the subchart's context.
 
-  # --import-realm only seeds a realm that does not exist yet.
   # --proxy-headers=xforwarded trusts the X-Forwarded-Proto the HTTPRoute sets.
   command:
     - /bin/sh
@@ -253,33 +233,27 @@ keycloak:
 
 harbor:
   enabled: true
-  # SHARED: the harbor route's hostname, the "https-harbor" listener's hostname
-  # and port (see expose.listener), and the OIDC redirect URIs.
-  # https, and must differ from externalURL by host or by port — on one bare
-  # IP, a port here (e.g. https://<IP>:8443) is how both are served.
-  # Fixed at install time for the same reason as externalURL.
+  # SHARED: the harbor route, the "https-harbor" listener and the OIDC redirect
+  # URIs. https; must differ from externalURL by host or port (on a single IP,
+  # e.g. https://<IP>:8443). Fixed at install, like externalURL.
   externalURL: ""
-  # Empty = generated into the Secret below and reused on upgrade. Harbor
-  # applies it only when it first creates the admin user.
+  # Empty = generated, reused on upgrade. Harbor applies it only when it first
+  # creates the admin user.
   harborAdminPassword: ""
-  # INTERNAL WIRING: this chart generates that Secret under this name. Kept on
-  # uninstall, like Harbor's PVCs.
+  # INTERNAL WIRING: Secret generated by this chart; kept on uninstall.
   existingSecretAdminPassword: "otterscale-harbor-admin"
 
-  # INTERNAL WIRING: the same CA as trustedCA, injected into core, jobservice,
-  # registry and trivy. Aligned by hand; empty under a private CA is refused.
+  # INTERNAL WIRING: keep equal to trustedCA's Secret; empty under a private CA
+  # is refused.
   caBundleSecretName: "otterscale-ca"
 
   # Image tags stay unpinned: the subchart's defaults track its appVersion.
 
-  # registry and jobservice each have a ReadWriteOnce volume. By default an update
-  # keeps the old pod until the new one is ready. On another node the new pod
-  # cannot get the volume while the old pod holds it, so the update never ends.
-  # These values remove the old pod without waiting for the new one.
-  # Harbor's chart has no value for rollingUpdate and copies type as it is, so
-  # type brings it along, indented for that template. Not Recreate: on a release
-  # that never set rollingUpdate, Helm 4's server-side apply keeps the default the
-  # API server filled in, and the API server refuses that together with Recreate.
+  # registry and jobservice hold ReadWriteOnce volumes, so an update must remove
+  # the old pod first, or it hangs when the new pod lands on another node.
+  # The subchart copies type verbatim and has no rollingUpdate value, so type
+  # carries it, indented for that template. Not Recreate: Helm 4's server-side
+  # apply keeps the defaulted rollingUpdate, which the API server then refuses.
   updateStrategy:
     type: |-
       RollingUpdate
@@ -288,8 +262,8 @@ harbor:
             maxUnavailable: 1
 
   core:
-    # INTERNAL WIRING: name must match harborOIDC.configSecretName. optional,
-    # because that Secret is absent unless Keycloak and OIDC are both on.
+    # INTERNAL WIRING: name must match harborOIDC.configSecretName. optional:
+    # the Secret is absent unless Keycloak and OIDC are both on.
     extraEnvVars:
       - name: CONFIG_OVERWRITE_JSON
         valueFrom:
@@ -298,7 +272,7 @@ harbor:
             key: CONFIG_OVERWRITE_JSON
             optional: true
 
-  # Reached through the Gateway, which already terminated TLS.
+  # TLS is terminated at the Gateway.
   expose:
     type: clusterIP
     tls:

@@ -1,6 +1,5 @@
-"""An update of a Deployment with a ReadWriteOnce volume does not keep the old pod
-until the new one is ready. harbor.updateStrategy in otterscale/values.yaml says
-why."""
+"""Updating a Deployment with a ReadWriteOnce volume removes the old pod first; see
+harbor.updateStrategy in otterscale/values.yaml."""
 import os
 import sys
 

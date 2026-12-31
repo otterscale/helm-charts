@@ -1,7 +1,5 @@
-"""release.yml pushes a chart version to GHCR once. A merge without a version bump,
-or a rerun, does not replace the version that is there. The script runs against a
-real git repo and real packages; only the registry side of helm is a stand-in, with
-shortened versions of the errors that helm prints."""
+"""push-charts.sh pushes a chart version to GHCR only once. Runs against a real git
+repo and real packages; only the registry side of helm is a stand-in."""
 import os
 import shutil
 import subprocess
