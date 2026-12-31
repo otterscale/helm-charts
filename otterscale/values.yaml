@@ -139,6 +139,9 @@ keycloakPostgres:
     pullPolicy: IfNotPresent
   password: ""
   resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
 
   persistence:
     enabled: true

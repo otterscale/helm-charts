@@ -13,6 +13,41 @@
 {{- end }}
 {{- $content = $content | replace $image.from $ref }}
 {{- end }}
+{{- /*
+Scheduling lands on the operator's Deployment only. That one document is
+parsed and written back; every other document passes through as text, and
+with no scheduling value set the file passes through untouched.
+*/}}
+{{- $sched := dict }}
+{{- with .Values.tenantOperator.nodeSelector }}{{ $_ := set $sched "nodeSelector" . }}{{ end }}
+{{- with .Values.tenantOperator.tolerations }}{{ $_ := set $sched "tolerations" . }}{{ end }}
+{{- with .Values.tenantOperator.affinity }}{{ $_ := set $sched "affinity" . }}{{ end }}
+{{- if $sched }}
+{{- $out := list }}
+{{- $found := false }}
+{{- range regexSplit "(?m)^---[ \t]*$" $content -1 }}
+{{- $doc := . }}
+{{- if regexMatch "(?m)^kind: Deployment[ \t]*$" $doc }}
+{{- $obj := fromYaml $doc }}
+{{- if eq $obj.metadata.name "tenant-operator" }}
+{{- $pod := $obj.spec.template.spec }}
+{{- range $k, $v := $sched }}
+{{- if hasKey $pod $k }}
+{{- fail (printf "files/tenant-operator/install.yaml already sets %s on Deployment tenant-operator; tenantOperator.%s would replace it" $k $k) }}
+{{- end }}
+{{- $_ := set $pod $k $v }}
+{{- end }}
+{{- $doc = printf "\n%s\n" (toYaml $obj) }}
+{{- $found = true }}
+{{- end }}
+{{- end }}
+{{- $out = append $out $doc }}
+{{- end }}
+{{- if not $found }}
+{{- fail "tenantOperator scheduling: Deployment tenant-operator not found in files/tenant-operator/install.yaml" }}
+{{- end }}
+{{- $content = join "---" $out }}
+{{- end }}
 {{ $content }}
 ---
 apiVersion: v1

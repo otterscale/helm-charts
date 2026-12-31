@@ -3,6 +3,12 @@ image:
   tag: v1.6.2
   pullPolicy: IfNotPresent
 
+# Where the agent Deployment is scheduled. Empty = anywhere. The tenant
+# operator has its own, under tenantOperator.
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
 agent:
   # The upstream API. Keep the /api/ prefix — that is the route the Gateway
   # rewrites onto the server.
@@ -80,6 +86,13 @@ clusterInfo:
 tenantOperator:
   enabled: true
   rancherProjectID: "" # empty = no Rancher project annotation
+
+  # Where the operator's Deployment is scheduled. Empty = anywhere. Set into
+  # files/tenant-operator/install.yaml at render time; rendering fails if that
+  # file already sets the same field.
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
 
   # Each entry rewrites `from` (the image reference hardcoded in
   # files/tenant-operator/install.yaml) to repository:tag[@digest].
