@@ -1,5 +1,4 @@
 {{- if index .Values "kube-prometheus-stack" "enabled" }}
-{{- /* What the Prometheus and Alertmanager guards authorize requests against. */ -}}
 {{- range $resource, $name := dict "prometheuses" "prometheus-stack-kube-prom-prometheus" "alertmanagers" "prometheus-stack-kube-prom-alertmanager" }}
 ---
 apiVersion: v1

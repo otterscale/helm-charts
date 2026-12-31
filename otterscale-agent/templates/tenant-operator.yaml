@@ -13,7 +13,6 @@
 {{- end }}
 {{- $content = $content | replace $image.from $ref }}
 {{- end }}
-{{- /* Scheduling applies to the operator's Deployment only; other documents pass through as text. */}}
 {{- $sched := dict }}
 {{- with .Values.tenantOperator.nodeSelector }}{{ $_ := set $sched "nodeSelector" . }}{{ end }}
 {{- with .Values.tenantOperator.tolerations }}{{ $_ := set $sched "tolerations" . }}{{ end }}
@@ -49,7 +48,7 @@
 apiVersion: v1
 kind: Secret
 metadata:
-  # INTERNAL WIRING: fixed name, read by install.yaml and the operator itself.
+  # Fixed: read by the operator.
   name: tenant-operator-secret
   namespace: {{ .Release.Namespace }}
   labels:
@@ -64,7 +63,7 @@ stringData:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  # INTERNAL WIRING: fixed name, OperatorConfigName in the operator's source.
+  # Fixed: read by the operator.
   name: tenant-operator-config
   namespace: {{ .Release.Namespace }}
   labels:

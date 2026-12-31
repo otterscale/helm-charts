@@ -12,7 +12,6 @@ app.kubernetes.io/version: {{ . | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
-{{- /* One HelmRelease. Args (dict): root ($), release (the agent or flux block). */}}
 {{- define "otterscale-agent-flux.helmrelease" -}}
 {{- $root := .root }}
 {{- $rel := .release }}

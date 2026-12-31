@@ -1,9 +1,5 @@
 #!/bin/sh
-# Prints labels for NVIDIA GPUs (PCI vendor 0x10de), for NFD's local source:
-#   otterscale.io/gpu-count=<total>
-#   otterscale.io/gpu=true                      (only with at least one GPU)
-#   otterscale.io/gpu-pci-<device_id>=<count>   (one per device ID)
-# POSIX sh, for Alpine. SYS_ROOT = the host's sysfs mount.
+# Prints otterscale.io/gpu* labels for NVIDIA GPUs. POSIX sh, for Alpine.
 
 set -eu
 
@@ -26,7 +22,6 @@ for dev in "${PCI_DIR}"/*/; do
 
   class_file="${dev}class"
   class="$(cat "${class_file}" 2>/dev/null || true)"
-  # 0x03xxxx = display controller
   case "${class}" in
     0x03*) ;;
     *) continue ;;
@@ -37,7 +32,6 @@ for dev in "${PCI_DIR}"/*/; do
   device="$(cat "${device_file}" 2>/dev/null || true)"
   [ -n "${device}" ] || continue
 
-  # "0x2684" -> "2684"
   did="$(printf '%s' "${device#0x}" | tr 'A-F' 'a-f')"
   [ -n "${did}" ] || continue
 

@@ -1,6 +1,4 @@
-"""A tenant's ServiceAccount can query its own namespace's metrics: the agent may
-send TokenReviews and SubjectAccessReviews, and the chart ships
-otterscale:metrics-workspace-view for tenants to bind."""
+"""Tenants can bind otterscale:metrics-workspace-view to query their own metrics."""
 import os
 import sys
 
@@ -19,7 +17,6 @@ def docs(release="otterscale-agent", *extra):
 
 
 def check_agent_can_review_tokens():
-    # Grants only create on tokenreviews and subjectaccessreviews.
     bindings = [d for d in docs() if d["kind"] == "ClusterRoleBinding"
                 and d["roleRef"]["name"] == "system:auth-delegator"]
     assert len(bindings) == 1, bindings
@@ -34,7 +31,6 @@ def check_rule_is_get_pods_only():
 
 
 def check_not_aggregated():
-    # Aggregation would add it to every binding of view, edit or admin.
     role = find(docs(), "ClusterRole", NAME)
     labels = role["metadata"].get("labels") or {}
     assert not [k for k in labels if k.startswith("rbac.authorization.k8s.io/aggregate-to-")], labels
@@ -48,7 +44,6 @@ def check_bound_to_nobody():
 
 
 def check_name_is_fixed():
-    # Tenant charts bind it by this name on every cluster.
     find(docs("other-release"), "ClusterRole", NAME)
 
 

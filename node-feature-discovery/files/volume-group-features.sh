@@ -1,8 +1,6 @@
 #!/bin/sh
-# Prints otterscale.io/aidaptiv=true for NFD's local source when the host has
-# the LVM volume group vg_aidaptiv, active or not. POSIX sh, for Alpine.
-# vgs must run on the host: via nsenter from a privileged hostPID pod, or
-# directly with sudo.
+# Prints otterscale.io/aidaptiv=true when the host has the LVM volume group.
+# POSIX sh, for Alpine.
 
 set -eu
 

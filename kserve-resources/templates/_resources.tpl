@@ -1,7 +1,3 @@
-{{/*
-Render the multi-document baseFile, deep-merging the tpl'd patchGlob files by kind/name.
-Args (dict): baseFile, patchGlob, certName (as in inject-ca-from), context (root).
-*/}}
 {{- define "kserve-common.renderMultiResourceWithPatches" -}}
 {{- $baseContent := .context.Files.Get .baseFile -}}
 {{- $baseContent = include "kserve-common.replaceNamespace" (list $baseContent .context.Release.Namespace) -}}

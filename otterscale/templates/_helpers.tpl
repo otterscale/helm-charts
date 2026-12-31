@@ -111,7 +111,7 @@ app.kubernetes.io/component: frontend
 https-harbor
 {{- end -}}
 
-{{- /* Empty for an IP: Gateway API rejects it as a hostname, and there is no SNI to match. */ -}}
+{{- /* Empty for an IP: Gateway API rejects it as a hostname. */ -}}
 {{- define "otterscale.listenerHostname" -}}
 {{- if not (regexMatch `^([0-9.]+|\[.*\])$` .) -}}
   {{- . -}}
@@ -145,7 +145,6 @@ tls-tunnel
 {{- printf "%s-tunnel" (include "otterscale.server.fullname" .) -}}
 {{- end -}}
 
-{{- /* TLS passthrough for a DNS host, TCP for an IP (no SNI to route on). */ -}}
 {{- define "otterscale.tunnel.protocol" -}}
 {{- if include "otterscale.listenerHostname" (include "otterscale.tunnel.host" .) -}}
 TLS

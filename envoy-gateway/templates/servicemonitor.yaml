@@ -1,4 +1,3 @@
-{{- /* Gated on the CRDs, not a module dependency: envoy-gateway must not wait on prometheus-stack. */}}
 {{- $sm := .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor" }}
 {{- $pm := .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor" }}
 {{- if and $sm (index .Values "gateway-helm" "enabled") }}
@@ -14,7 +13,6 @@ spec:
       honorTimestamps: false
       interval: 15s
       path: /metrics
-      # 19001, from the gateway-helm subchart.
       port: metrics
       scrapeTimeout: 15s
   namespaceSelector:
@@ -37,7 +35,6 @@ spec:
       honorTimestamps: false
       interval: 15s
       path: /metrics
-      # 8080, from the ai-gateway-helm subchart.
       port: http-metrics
       scrapeTimeout: 15s
   namespaceSelector:
@@ -50,8 +47,6 @@ spec:
 {{- end }}
 {{- if and $pm (index .Values "ai-gateway-helm" "enabled") }}
 ---
-# gen_ai_* metrics from the ext_proc sidecar in the kserve/external Gateway's
-# Envoy pods. A PodMonitor, because no Service fronts them.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -70,8 +65,7 @@ spec:
       path: /metrics
       interval: 15s
       metricRelabelings:
-        # tenant_id is <ns>.<ApiKey>; set namespace to <ns> so prometheus-tenancy
-        # can scope usage per workspace.
+        # tenant_id is <ns>.<ApiKey>; scope metrics to that workspace namespace.
         - sourceLabels: [tenant_id]
           regex: '([^.]+)\..*'
           targetLabel: namespace

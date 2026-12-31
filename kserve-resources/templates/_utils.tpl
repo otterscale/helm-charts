@@ -1,7 +1,4 @@
-{{/*
-Merge $patch into $base recursively: lists of named items merge by name, other lists are replaced.
-Usage: include "kserve-common.deepMerge" (list $base $patch) | fromYaml
-*/}}
+{{/* Lists of named items merge by name; other lists are replaced. */}}
 {{- define "kserve-common.deepMerge" -}}
 {{- $base := index . 0 -}}
 {{- $patch := index . 1 -}}
@@ -37,10 +34,6 @@ Usage: include "kserve-common.deepMerge" (list $base $patch) | fromYaml
 {{ toYaml $base }}
 {{- end }}
 
-{{/*
-Merge two lists by item name; unmatched items of both are kept.
-Usage: include "kserve-common.mergeArrayByName" (list $baseArray $patchArray) | fromYaml
-*/}}
 {{- define "kserve-common.mergeArrayByName" -}}
 {{- $baseArray := index . 0 -}}
 {{- $patchArray := index . 1 -}}
@@ -81,7 +74,6 @@ Usage: include "kserve-common.mergeArrayByName" (list $baseArray $patchArray) | 
 {{ toYaml $result }}
 {{- end }}
 
-{{/* Replaces only the exact "namespace: kserve" line. */}}
 {{- define "kserve-common.replaceNamespace" -}}
 {{- $content := index . 0 -}}
 {{- $namespace := index . 1 -}}

@@ -1,11 +1,9 @@
 kube-prometheus-stack:
   enabled: true
 
-  # Prometheus and Alertmanager listen on 127.0.0.1 behind a kube-rbac-proxy
-  # sidecar; node-exporter uses its subchart's, kube-state-metrics its own auth
-  # filter. One cert-manager CA signs them all.
+  # Every endpoint is behind kube-rbac-proxy or an auth filter, with TLS.
   # Overriding extraArgs, volumes, volumeMounts or containers replaces the whole
-  # list, so restate the guard entries.
+  # list, so restate the entries below.
 
   grafana:
     enabled: false
@@ -31,15 +29,12 @@ kube-prometheus-stack:
             name: prometheus-stack-kube-prom-alertmanager-tls
             key: ca.crt
         serverName: prometheus-stack-kube-prom-alertmanager.monitoring.svc
-      # config-reloader is localhost-only under listenLocal, so drop its target.
       relabelings:
         - action: drop
           sourceLabels: [__meta_kubernetes_endpoint_port_name]
           regex: reloader-web
     alertmanagerSpec:
-      # Set explicitly: the default renders http://.
       externalUrl: https://prometheus-stack-kube-prom-alertmanager.monitoring.svc:9095
-      # No operator probes under listenLocal; the sidecar's readiness stands in.
       listenLocal: true
       containers:
         - name: kube-rbac-proxy
@@ -52,7 +47,7 @@ kube-prometheus-stack:
             - --tls-private-key-file=/etc/tls/private/tls.key
             - --proxy-endpoints-port=9443
           ports:
-            # Targeted by the Service and alertmanager-operated.
+            # Service target; do not rename.
             - name: http-web
               containerPort: 9095
             - name: krp-healthz
@@ -92,8 +87,6 @@ kube-prometheus-stack:
             secretName: prometheus-stack-kube-prom-alertmanager-tls
 
   kube-state-metrics:
-    # Not kubeRBACProxy: this needs no sidecar and checks get on nonResourceURL
-    # /metrics; /livez and /readyz stay open.
     authFilter:
       enabled: true
     extraArgs:
@@ -130,8 +123,7 @@ kube-prometheus-stack:
           serverName: prometheus-stack-kube-state-metrics.monitoring.svc
 
   prometheus-node-exporter:
-    # On the host network the guard takes :9100 and :8888 (/healthz);
-    # node-exporter moves to 127.0.0.1:8100.
+    # Uses host ports 9100, 8100 and 8888.
     kubeRBACProxy:
       enabled: true
       image:
@@ -152,12 +144,9 @@ kube-prometheus-stack:
             secret:
               name: prometheus-stack-prometheus-node-exporter-tls
               key: ca.crt
-          # Scraped by node IP, so name the certificate explicitly.
           serverName: prometheus-stack-prometheus-node-exporter.monitoring.svc
 
   prometheus:
-    # 9091 is the guard. config-reloader's metrics and the
-    # ConfigReloaderSidecarErrors alert are lost.
     service:
       port: 9091
       targetPort: 9091
@@ -171,13 +160,11 @@ kube-prometheus-stack:
             name: prometheus-stack-kube-prom-prometheus-tls
             key: ca.crt
         serverName: prometheus-stack-kube-prom-prometheus.monitoring.svc
-      # config-reloader is localhost-only under listenLocal, so drop its target.
       relabelings:
         - action: drop
           sourceLabels: [__meta_kubernetes_endpoint_port_name]
           regex: reloader-web
-    # GET = get, POST = create. No create on itself, so its token cannot POST
-    # /-/reload or /-/quit.
+    # No create on itself: it would allow POST /-/reload and /-/quit.
     additionalRulesForClusterRole:
       - apiGroups: ["monitoring.coreos.com"]
         resources: ["prometheuses/api"]
@@ -188,7 +175,6 @@ kube-prometheus-stack:
         resourceNames: ["prometheus-stack-kube-prom-alertmanager"]
         verbs: ["get", "create"]
     prometheusSpec:
-      # Set explicitly: the default renders http://.
       externalUrl: https://prometheus-stack-kube-prom-prometheus.monitoring.svc:9091
       ruleSelectorNilUsesHelmValues: false
       serviceMonitorSelectorNilUsesHelmValues: false
@@ -205,8 +191,7 @@ kube-prometheus-stack:
             resources:
               requests:
                 storage: "50Gi"
-      # listenLocal probes run sh, so never use a -distroless image (see
-      # renovate.json).
+      # Never use a -distroless image: the probes need a shell.
       image:
         registry: quay.io
         repository: prometheus/prometheus
@@ -236,7 +221,7 @@ kube-prometheus-stack:
             - --tls-private-key-file=/etc/tls/private/tls.key
             - --proxy-endpoints-port=9443
           ports:
-            # Targeted by the Service, prometheus-operated and the self-ServiceMonitor.
+            # Service target; do not rename.
             - name: http-web
               containerPort: 9091
             - name: krp-healthz

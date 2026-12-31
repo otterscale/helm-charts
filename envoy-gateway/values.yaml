@@ -12,11 +12,8 @@ gateway-helm:
       provider:
         type: Kubernetes
       extensionApis:
-        # Recommended for compatibility.
         enableEnvoyPatchPolicy: true
-        # Required for AI service backends.
         enableBackend: true
-      # Required: AI Gateway modifies the xDS resources of Envoy Gateway.
       extensionManager:
         hooks:
           xdsTranslator:
@@ -35,7 +32,6 @@ gateway-helm:
               - Route
         service:
           fqdn:
-            # The AI Gateway controller's Service.
             hostname: ai-gateway-controller
             port: 1063
 

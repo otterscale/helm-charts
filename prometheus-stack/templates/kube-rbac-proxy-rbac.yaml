@@ -1,5 +1,4 @@
 {{- if index .Values "kube-prometheus-stack" "enabled" }}
-{{- /* The guards create TokenReviews and SubjectAccessReviews. */ -}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:

@@ -13,6 +13,5 @@
 {{- end }}
 {{- $content = $content | replace $image.from $ref }}
 {{- end }}
-{{- /* Same as kserve-common.replaceNamespace in the kserve-resources chart. */}}
 {{ $content | replace "namespace: kserve\n" (printf "namespace: %s\n" .Release.Namespace) }}
 {{- end }}

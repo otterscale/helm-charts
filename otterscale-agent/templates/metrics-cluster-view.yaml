@@ -1,9 +1,5 @@
-# Cluster-wide dashboard metrics for non-admins. Bound to nobody; bind it per
-# user or OIDC group (--group=oidc:<group>):
-#   kubectl create clusterrolebinding metrics-view-<name> \
-#     --clusterrole=otterscale:metrics-cluster-view --user=<OIDC subject>
-# Never bind system:authenticated: it includes every ServiceAccount.
-# Name and rule are fixed: the OtterScale server checks this exact Prometheus.
+# Bind per user or OIDC group. Never bind system:authenticated: it includes
+# every ServiceAccount. The OtterScale server checks this exact name and rule.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

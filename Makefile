@@ -12,7 +12,6 @@ all: deps
 
 deps: $(CHARTS)
 
-# Refresh the indexes once; each chart then uses --skip-refresh.
 repo-update:
 	@echo "==> helm repo update"
 	@$(HELM) repo update
@@ -28,7 +27,6 @@ clean:
 	@rm -rf $(addprefix $(ROOT)/,$(addsuffix /charts,$(CHARTS)))
 	@echo "removed vendored charts/ directories"
 
-# Requirements: tests/README.md. Fetches the uncommitted subcharts if missing.
 test:
 	@ls $(ROOT)/prometheus-stack/charts/*.tgz >/dev/null 2>&1 || $(HELM) dependency build $(ROOT)/prometheus-stack
 	@ls $(ROOT)/otterscale/charts/*.tgz >/dev/null 2>&1 || $(HELM) dependency build $(ROOT)/otterscale

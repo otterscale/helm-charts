@@ -1,5 +1,4 @@
-"""With trust-manager, the agent chart ships a Bundle that copies the platform's CA
-into ConfigMap otterscale-root-ca.crt (key ca.crt) in every namespace."""
+"""With trust-manager, a Bundle copies the platform CA into every namespace."""
 import os
 import sys
 
@@ -25,31 +24,25 @@ def bundles(*extra):
 def check_bundle_with_ca_and_api():
     bundle = find(docs("--set", "trustedCA.secretName=otterscale-ca", *BUNDLE_API), "Bundle", NAME)
     assert bundle["apiVersion"] == "trust.cert-manager.io/v1alpha1", bundle["apiVersion"]
-    # Bundle is cluster-scoped.
     assert "namespace" not in bundle["metadata"], bundle["metadata"]
 
 
 def check_source_follows_trusted_ca():
-    # Any name but otterscale-ca needs tenantOperator off.
     bundle = find(docs("--set", "trustedCA.secretName=site-ca", "--set", "trustedCA.key=root.pem",
                        "--set", "tenantOperator.enabled=false", *BUNDLE_API), "Bundle", NAME)
-    # No namespace: trust-manager reads from its trust namespace only.
     assert bundle["spec"]["sources"] == [{"secret": {"name": "site-ca", "key": "root.pem"}}], bundle["spec"]
 
 
 def check_target_is_ca_crt_in_every_namespace():
-    # No namespaceSelector = every namespace.
     bundle = find(docs("--set", "trustedCA.secretName=otterscale-ca", *BUNDLE_API), "Bundle", NAME)
     assert bundle["spec"]["target"] == {"configMap": {"key": "ca.crt"}}, bundle["spec"]["target"]
 
 
 def check_no_bundle_without_ca():
-    # Empty with a public CA: nothing to copy.
     assert bundles(*BUNDLE_API) == [], "Bundle rendered without trustedCA.secretName"
 
 
 def check_no_bundle_without_api():
-    # Without the CRD the API server would reject the whole release.
     assert bundles("--set", "trustedCA.secretName=otterscale-ca") == [], "Bundle rendered without its API"
 
 

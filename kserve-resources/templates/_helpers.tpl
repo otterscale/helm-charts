@@ -51,13 +51,11 @@ imagePullSecrets:
 {{- end }}
 {{- end }}
 
-{{/* Gateway API Inference Extension CRDs, skipped unless createGIECRDs. */}}
 {{- define "llm-isvc-resources.gieCRDNames" -}}
 - inferencepools.inference.networking.k8s.io
 - inferencepools.inference.networking.x-k8s.io
 {{- end }}
 
-{{/* llm-d CRDs, skipped unless createLLMDCRDs. */}}
 {{- define "llm-isvc-resources.llmdCRDNames" -}}
 - inferencemodelrewrites.llm-d.ai
 - inferenceobjectives.llm-d.ai

@@ -3,43 +3,35 @@ image:
   tag: v1.6.2
   pullPolicy: IfNotPresent
 
-# Agent Deployment only; the tenant operator has its own under tenantOperator.
+# Agent only; the tenant operator has its own under tenantOperator.
 nodeSelector: {}
 tolerations: []
 affinity: {}
 
 agent:
-  # Upstream API. Keep the /api/ prefix: the Gateway rewrites it onto the server.
+  # Upstream API; keep the /api/ prefix.
   serverURL: "https://otterscale.example.com/api/"
-  # SHARED: must equal the upstream's tunnel.externalURL, whose host is the
-  # tunnel certificate's only SAN.
+  # SHARED: must equal the upstream's tunnel.externalURL.
   tunnelServerURL: "https://192.0.2.1:30300"
   # SHARED: must match the name the join token was issued for.
   cluster: "devel"
-  # Issued by the control plane (dashboard import flow or
-  # LinkService.IssueAgentValues). Set either joinToken or existingSecret; an
-  # inline token is stored in the Helm release.
+  # Issued by the dashboard's import flow. Set either joinToken or existingSecret.
   joinToken: ""
   existingSecret: ""
   existingSecretKey: "join-token"
 
-# CA behind agent.serverURL; empty for a public CA. Create the Secret yourself
-# from the control plane's:
-#   kubectl -n otterscale-system get secret otterscale-ca -o jsonpath='{.data.ca\.crt}' | base64 -d
-# INTERNAL WIRING: must be "otterscale-ca" while tenantOperator is enabled.
-# With trust-manager, a Bundle also copies it into ConfigMap
-# otterscale-root-ca.crt in every namespace. That requires this chart in
-# trust-manager's trust namespace (app.trust.namespace), and an upgrade of this
-# chart if trust-manager was installed after it.
+# CA behind agent.serverURL; empty for a public CA. Create the Secret yourself,
+# from ca.crt in the control plane's otterscale-system/otterscale-ca.
+# Must be "otterscale-ca" while tenantOperator is enabled.
+# With trust-manager it is also copied to ConfigMap otterscale-root-ca.crt in
+# every namespace. Requires this chart in trust-manager's trust namespace, and an
+# upgrade of this chart if trust-manager is installed later.
 trustedCA:
   secretName: ""
   key: "ca.crt"
 
-# prometheus-stack's kube-rbac-proxy, source of the dashboard's charts. Over
-# https the agent sends its ServiceAccount token and verifies the proxy with
-# caSecret's ca.crt; http:// (prometheus-stack < 1.2.1) needs neither.
-# Defaults match prometheus-stack 1.2.1 as release prometheus-stack in namespace
-# monitoring. prometheusName only changes the agent's own grant.
+# Defaults match release prometheus-stack in namespace monitoring.
+# caSecret and prometheusName are required for an https URL.
 metrics:
   prometheusURL: "https://prometheus-stack-kube-prom-prometheus.monitoring.svc:9091"
   prometheusName: prometheus-stack-kube-prom-prometheus
@@ -52,7 +44,7 @@ clusterAdmin:
   enabled: true
   users: []
 
-# Read-only access for system:authenticated, used by the dashboard.
+# Read-only access for every logged-in user, used by the dashboard.
 rbac:
   nodeReader:
     enabled: true
@@ -60,28 +52,24 @@ rbac:
   storageClassReader:
     enabled: true
 
-# How users reach workloads on this cluster. Published for the dashboard in
-# ConfigMap kube-public/otterscale-info, readable by any logged-in user.
+# How users reach workloads on this cluster; shown in the dashboard.
 clusterInfo:
   enabled: true
   externalAddress: "192.0.2.1"
   nodePortRange: "30000-32767"
   inferenceURL: "https://inference.example.com"
 
-# While enabled, this chart installs only into otterscale-system: the rendered
-# files/tenant-operator/install.yaml pins that namespace.
+# While enabled, this chart installs only into namespace otterscale-system.
 tenantOperator:
   enabled: true
-  rancherProjectID: "" # empty = no Rancher project annotation
+  rancherProjectID: ""
 
-  # Set on the operator's Deployment at render time; fails if
-  # files/tenant-operator/install.yaml already sets the same field.
   nodeSelector: {}
   tolerations: []
   affinity: {}
 
-  # Rewrites `from`, an image in files/tenant-operator/install.yaml, to
-  # repository:tag[@digest]. Fails if `from` is not found there.
+  # Replaces the image `from`, which must exist in
+  # files/tenant-operator/install.yaml.
   images:
     tenantOperator:
       from: ghcr.io/otterscale/tenant-operator:v1.6.1
@@ -89,9 +77,8 @@ tenantOperator:
       # renovate: image=ghcr.io/otterscale/tenant-operator
       tag: v1.6.1
 
-  # SHARED: the upstream Harbor (its harbor.externalURL) and a robot account
-  # created there, used to give each workspace a project, robot and
-  # imagePullSecret. All three are required when enabled.
+  # REQUIRED when enabled. SHARED: the upstream harbor.externalURL and a robot
+  # account created there.
   harbor:
     url: https://harbor.example.com
     robot:

@@ -1,6 +1,5 @@
 # REQUIRED. https; must differ from harbor.externalURL by host or port.
-# Fixed at install: --import-realm skips an existing realm, so changing this
-# later breaks every login until the realm is rebuilt.
+# Fixed at install: changing it later breaks every login.
 externalURL: ""
 
 # Version shown in the dashboard. Empty = "<server tag> / <dashboard tag>".
@@ -12,11 +11,8 @@ expose:
     name: "otterscale-gateway"
     namespace: "envoy-gateway-system"
 
-  # Two HTTPS listeners sharing this certificate: "https-hci" (dashboard, API,
-  # Keycloak) on this port, "https-harbor" on harbor.externalURL's port. Both
-  # accept only HTTPRoutes from this release's namespace.
-  # With an IP URL the listener has no hostname and takes the whole port: any
-  # other ListenerSet there must set a hostname or use another port.
+  # Also carries harbor, on harbor.externalURL's port. With an IP URL, no other
+  # ListenerSet may use these ports without a hostname.
   listener:
     port: "" # empty = 443
     tls:
@@ -30,23 +26,20 @@ expose:
         # Keys: tls.crt, tls.key
         secretName: "otterscale-tls"
 
-# CA the server and dashboard trust when calling Keycloak over externalURL.
-# Set only for a private CA this chart did not create; empty for a public CA
-# or certSource "auto".
+# Only for a private CA this chart did not create. Empty for a public CA or
+# certSource "auto".
 trustedCA:
   secretName: ""
   key: "ca.crt"
 
-# Root secret for agent join tokens. Empty = generated, reused on upgrade.
-# Changing it invalidates every token already issued.
+# Signs agent join tokens. Empty = generated, reused on upgrade. Changing it
+# invalidates every issued token.
 joinSecret: ""
 
-# Agents dial externalURL. Its host is the tunnel certificate's only SAN, so
-# changing it means updating every agent's tunnelServerURL.
+# Changing externalURL's host means updating every agent's tunnelServerURL.
 tunnel:
   externalURL: "" # REQUIRED, e.g. https://<node>:<nodePort>
-  # Serve the tunnel on expose.gateway without terminating its mTLS: TLS
-  # passthrough for a DNS host, TCP on its own port for an IP.
+  # Serve the tunnel on expose.gateway. An IP host needs a port of its own.
   gateway:
     enabled: false
   type: NodePort # ClusterIP with gateway.enabled
@@ -88,14 +81,11 @@ dashboard:
   affinity: {}
   terminationGracePeriodSeconds: 30
   env: []
-  # Unset = ndots "2": FQDN lookups skip the search domains, where a slow
-  # upstream DNS would outlast the dashboard's 10s timeout.
-  # Any value replaces it whole; {} = the cluster's resolv.conf. Not defaulted
-  # here, because Helm would merge {} with the default.
+  # Unset = ndots "2"; {} = the cluster's resolv.conf. Any value replaces it whole.
   dnsConfig:
 
-# Seeds files/keycloak-realm.json once; an existing realm is never updated.
-# Empty password or secret = reused on upgrade, else generated.
+# Applied only when the realm is first created.
+# Empty password or secret = generated, reused on upgrade.
 keycloakRealm:
   name: otterscale
 
@@ -103,12 +93,12 @@ keycloakRealm:
   displayNameHtml: ""
 
   auth:
-    adminUser: admin # master realm, not a user in the realm above
+    adminUser: admin # of the master realm
     adminPassword: ""
 
   clients:
     dashboard:
-      id: otterscale-dashboard # the server validates tokens against this
+      id: otterscale-dashboard
       secret: ""
     harbor:
       id: otterscale-harbor
@@ -131,8 +121,6 @@ keycloakPostgres:
     accessMode: ReadWriteOnce
     size: 20Gi
 
-# Rendered into a Secret harbor-core reads as CONFIG_OVERWRITE_JSON. Not
-# harbor.core.configureUserSettings: it cannot carry the generated client secret.
 harborOIDC:
   enabled: true
   scope: "openid,profile,email"
@@ -150,12 +138,11 @@ valkey:
     port: 6379 # SHARED: also builds the dashboard's REDIS_URL
 
   auth:
-    enabled: true # off in the subchart by default
-    # INTERNAL WIRING: Secret from templates/valkey-secret.yaml, keyed by ACL
-    # username. tpl'd in the subchart's context: only .Release.Name is safe.
+    enabled: true
+    # INTERNAL WIRING: Secret from templates/valkey-secret.yaml.
     usersExistingSecret: "{{ .Release.Name }}-valkey-auth"
     aclUsers:
-      # Must be listed, or the user is dropped and anyone can connect.
+      # Required: without it anyone can connect.
       default:
         permissions: "~* &* +@all"
 
@@ -169,11 +156,11 @@ keycloak:
   service:
     httpPort: 80 # SHARED: also the HTTPRoute backendRef port
 
-  # Without it Keycloak crash-loops through its schema migration.
+  # Required: Keycloak crash-loops without it.
   dbchecker:
     enabled: true
 
-  # SHARED: the subchart's JDBC URL, and this chart's postgres resource names.
+  # SHARED: also names this chart's postgres resources.
   database:
     vendor: postgres
     database: keycloak
@@ -184,8 +171,6 @@ keycloak:
     port: 5432
 
   # Everything below is tpl'd in the subchart's context.
-
-  # --proxy-headers=xforwarded trusts the X-Forwarded-Proto the HTTPRoute sets.
   command:
     - /bin/sh
     - -c
@@ -204,7 +189,6 @@ keycloak:
     - secretRef:
         name: {{ include "keycloak.fullname" . }}-admin
 
-  # cp's destination must match the theme subPath below.
   extraInitContainers: |
     - name: theme-provider
       image: ghcr.io/otterscale/keycloakify:1.2.7
@@ -233,27 +217,20 @@ keycloak:
 
 harbor:
   enabled: true
-  # SHARED: the harbor route, the "https-harbor" listener and the OIDC redirect
-  # URIs. https; must differ from externalURL by host or port (on a single IP,
-  # e.g. https://<IP>:8443). Fixed at install, like externalURL.
+  # REQUIRED with harbor. https; must differ from externalURL by host or port,
+  # e.g. https://<IP>:8443. Fixed at install.
   externalURL: ""
-  # Empty = generated, reused on upgrade. Harbor applies it only when it first
-  # creates the admin user.
+  # Empty = generated, reused on upgrade. Applied only at first install.
   harborAdminPassword: ""
-  # INTERNAL WIRING: Secret generated by this chart; kept on uninstall.
+  # INTERNAL WIRING: generated by this chart; kept on uninstall.
   existingSecretAdminPassword: "otterscale-harbor-admin"
 
-  # INTERNAL WIRING: keep equal to trustedCA's Secret; empty under a private CA
-  # is refused.
+  # INTERNAL WIRING: must match trustedCA's Secret. Empty for a public CA.
   caBundleSecretName: "otterscale-ca"
 
-  # Image tags stay unpinned: the subchart's defaults track its appVersion.
-
-  # registry and jobservice hold ReadWriteOnce volumes, so an update must remove
-  # the old pod first, or it hangs when the new pod lands on another node.
-  # The subchart copies type verbatim and has no rollingUpdate value, so type
-  # carries it, indented for that template. Not Recreate: Helm 4's server-side
-  # apply keeps the defaulted rollingUpdate, which the API server then refuses.
+  # Removes the old pod first: its ReadWriteOnce volume would block the new one.
+  # The odd indentation is needed: the subchart copies type verbatim. Do not use
+  # Recreate: upgrades fail on it.
   updateStrategy:
     type: |-
       RollingUpdate
@@ -262,8 +239,7 @@ harbor:
             maxUnavailable: 1
 
   core:
-    # INTERNAL WIRING: name must match harborOIDC.configSecretName. optional:
-    # the Secret is absent unless Keycloak and OIDC are both on.
+    # INTERNAL WIRING: name must match harborOIDC.configSecretName.
     extraEnvVars:
       - name: CONFIG_OVERWRITE_JSON
         valueFrom:
@@ -272,7 +248,6 @@ harbor:
             key: CONFIG_OVERWRITE_JSON
             optional: true
 
-  # TLS is terminated at the Gateway.
   expose:
     type: clusterIP
     tls:

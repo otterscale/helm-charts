@@ -1,5 +1,4 @@
-"""Updating a Deployment with a ReadWriteOnce volume removes the old pod first; see
-harbor.updateStrategy in otterscale/values.yaml."""
+"""Deployments with a ReadWriteOnce volume remove the old pod first on update."""
 import os
 import sys
 

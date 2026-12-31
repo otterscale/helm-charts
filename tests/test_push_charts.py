@@ -1,5 +1,4 @@
-"""push-charts.sh pushes a chart version to GHCR only once. Runs against a real git
-repo and real packages; only the registry side of helm is a stand-in."""
+"""push-charts.sh pushes each chart version once. Only helm's registry side is faked."""
 import os
 import shutil
 import subprocess
@@ -56,7 +55,6 @@ def push(charts, push_fails=()):
             with open(os.path.join(ghcr, f"{name}@{version}"), "w") as f:
                 f.write(answer)
             if tagged_at:
-                # chart-releaser makes the tag on GitHub, not in the checkout.
                 git("push", "-q", "origin", f"{commits[tagged_at]}:refs/tags/{package}")
         with open(os.path.join(fake, "push-fails"), "w") as f:
             f.writelines(f"{p}.tgz\n" for p in push_fails)

@@ -1,5 +1,4 @@
-"""tunnel.gateway.enabled serves the mTLS tunnel on the Gateway unopened:
-TLS passthrough for a DNS host, TCP for an IP (no SNI to route on)."""
+"""tunnel.gateway: TLS passthrough for a DNS host, TCP for an IP."""
 import os
 import sys
 
@@ -66,7 +65,6 @@ def check_dns_host_is_tls_passthrough():
     l = tunnel_listener(d)
     assert l["protocol"] == "TLS", l
     assert l["hostname"] == "tunnel.example.com", l
-    # No port in the URL = 443, shared with the HTTPS listeners by SNI.
     assert l["port"] == 443, l
     assert l["tls"] == {"mode": "Passthrough"}, l
     assert l["allowedRoutes"]["kinds"] == [{"kind": "TLSRoute"}], l
@@ -92,7 +90,6 @@ def check_ip_on_https_port_fails():
 
 
 def check_dns_next_to_ip_listener_fails():
-    # With an IP externalURL, its listener has no hostname and takes all of 443.
     err = fails(*IP, *ON, "--set", "tunnel.externalURL=https://tunnel.example.com")
     assert "externalURL is an IP" in err, err
 

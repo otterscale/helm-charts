@@ -5,7 +5,6 @@ on:
     branches:
       - main
 
-# An overlapping run would find a tag before its push.
 concurrency:
   group: release-charts
 

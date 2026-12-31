@@ -1,15 +1,11 @@
-# One HelmRepository per entry, named after its key. The releases below only use
-# modules; the rest serve HelmReleases created elsewhere.
+# One HelmRepository per entry, named after its key. modules is required.
 repositories:
   modules:
-    # oci:// switches the HelmRepository to type oci.
     url: https://otterscale.github.io/helm-charts
-    # How often the index is refetched, so how soon a new version is seen.
     interval: 1h
     # Secret with the credentials for a private mirror.
     secretRef: ""
-    # Extra HelmRepository labels, e.g. tenant.otterscale.io/from-harbor: "true"
-    # for an OtterScale-managed Harbor.
+    # Extra HelmRepository labels.
     labels: {}
   operators:
     url: oci://192.0.2.1:8443/operators
@@ -18,8 +14,7 @@ repositories:
     labels:
       tenant.otterscale.io/from-harbor: "true"
 
-# Created by the flux chart, whose admission policy rejects any other name in
-# this namespace.
+# Must match the flux chart's deployer.name.
 serviceAccountName: platform-deployer
 
 interval: 10m
@@ -32,18 +27,16 @@ upgrade:
   remediation:
     retries: 3
 
-# One block per HelmRelease. name is also the Helm release name and must differ
-# from this chart's own. values and valuesFrom are passed to the target chart as
-# is; inline values override valuesFrom.
+# One block per HelmRelease. name must differ from this chart's release name.
+# Inline values override valuesFrom.
 
 agent:
   enabled: true
-  # Keep the chart name in it: the agent chart names its resources after it.
+  # Must contain "otterscale-agent".
   name: otterscale-agent
   chart: otterscale-agent
   version: ""
-  # Must supply the join token and the Harbor robot secret. Prefer valuesFrom:
-  # inline values are stored in the Helm release and the HelmRelease.
+  # Join token and Harbor robot secret are required; prefer valuesFrom for them.
   values: {}
     # agent:
     #   serverURL: "https://otterscale.example.com/api/"
@@ -61,16 +54,14 @@ agent:
     #   name: otterscale-agent-values
     #   valuesKey: values.yaml
 
-# Flux itself. Install the flux chart by hand first, then bump version here
-# instead of running `helm upgrade`: helm-controller reverts manual upgrades.
+# Install the flux chart by hand first; afterwards upgrade it only through
+# version here.
 flux:
   enabled: true
-  # Must be the release name flux was installed as; any other name is a second
-  # install of the same resources, which fails.
+  # Must be the release name flux was installed as.
   name: flux
   chart: flux
   version: ""
-  # Repeat the values passed to that install, or the first reconcile resets them
-  # to the chart defaults.
+  # Repeat the values passed to that install, or they reset to the defaults.
   values: {}
   valuesFrom: []
