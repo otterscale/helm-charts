@@ -1,5 +1,4 @@
 {{- if index .Values "kube-prometheus-stack" "enabled" }}
-{{- /* One CA for every guard, so Prometheus and the otterscale agent verify them all with one ca.crt. */ -}}
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
@@ -17,7 +16,7 @@ spec:
   isCA: true
   commonName: prometheus-stack-kube-rbac-proxy-ca
   secretName: prometheus-stack-kube-rbac-proxy-ca
-  duration: 87600h # 10y; the agent re-reads ca.crt when verification fails
+  duration: 87600h # 10y
   privateKey:
     algorithm: ECDSA
     size: 256
@@ -33,7 +32,6 @@ metadata:
 spec:
   ca:
     secretName: prometheus-stack-kube-rbac-proxy-ca
-{{- /* The Service each guard sits behind; serverName in the values is <service>.<namespace>.svc. */}}
 {{- range list "prometheus-stack-kube-prom-prometheus" "prometheus-stack-kube-prom-alertmanager" "prometheus-stack-kube-state-metrics" "prometheus-stack-prometheus-node-exporter" }}
 ---
 apiVersion: cert-manager.io/v1

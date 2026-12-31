@@ -111,11 +111,7 @@ app.kubernetes.io/component: frontend
 https-harbor
 {{- end -}}
 
-{{- /*
-The listener hostname for a host (the argument), or empty when the host is an
-IP: Gateway API does not allow an IP as a listener hostname, and a client that
-dials an IP sends no SNI for Envoy to match one against.
-*/ -}}
+{{- /* Empty for an IP: Gateway API rejects it as a hostname. */ -}}
 {{- define "otterscale.listenerHostname" -}}
 {{- if not (regexMatch `^([0-9.]+|\[.*\])$` .) -}}
   {{- . -}}
@@ -149,10 +145,6 @@ tls-tunnel
 {{- printf "%s-tunnel" (include "otterscale.server.fullname" .) -}}
 {{- end -}}
 
-{{- /*
-Through the Gateway, TCP when the tunnel host is an IP (no SNI to route on),
-TLS passthrough when it is a DNS name.
-*/ -}}
 {{- define "otterscale.tunnel.protocol" -}}
 {{- if include "otterscale.listenerHostname" (include "otterscale.tunnel.host" .) -}}
 TLS

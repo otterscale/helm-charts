@@ -1,5 +1,4 @@
 {{- if index .Values "kube-prometheus-stack" "enabled" }}
-{{- /* TLS config for kube-state-metrics' --tls-config, from the same CA as the guards. */ -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

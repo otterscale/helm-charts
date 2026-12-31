@@ -1,13 +1,10 @@
-# The identity every HelmRelease on this cluster must run as, so a workspace
-# cannot deploy with more privilege than its own.
+# ServiceAccounts every HelmRelease must run as.
 deployer:
-  # Bound to cluster-admin and used in the release namespace only. The
-  # otterscale-agent-flux chart and the otterscale server's module releases
-  # run as it.
+  # In the release namespace; bound to cluster-admin.
   name: platform-deployer
-  # Expected everywhere else.
+  # In every other namespace.
   workspaceName: workspace-deployer
-  # The ValidatingAdmissionPolicy that enforces the two names above.
+  # Enforces both names.
   policy:
     enabled: true
 

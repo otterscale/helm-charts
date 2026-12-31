@@ -1,10 +1,4 @@
-"""prometheus-stack puts every metrics endpoint behind a guard. Prometheus and
-Alertmanager listen on 127.0.0.1 behind a kube-rbac-proxy sidecar,
-node-exporter runs its subchart's kube-rbac-proxy, and kube-state-metrics
-serves TLS behind its own --auth-filter. Every guard serves a certificate from
-one cert-manager CA, and Prometheus scrapes and alerts through them with its
-ServiceAccount token. The wiring names objects by the default release names,
-so validate.yaml refuses anything that renames them."""
+"""Every prometheus-stack metrics endpoint is behind an authenticated TLS guard."""
 import functools
 import os
 import re
@@ -27,8 +21,7 @@ TOKEN = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 TLS = {PROM: f"{PROM}-tls", AM: f"{AM}-tls", KSM: f"{KSM}-tls", NE: f"{NE}-tls"}
 CA = "prometheus-stack-kube-rbac-proxy-ca"
 
-# Extra helm arguments for every render, e.g. ["-f", "site-values.yaml"] to run
-# the checks against a deployment's own values.
+# Extra helm arguments for every render, e.g. ["-f", "site-values.yaml"].
 EXTRA = []
 
 
@@ -62,9 +55,7 @@ def check_prometheus():
 
 
 def check_prometheus_image_has_shell():
-    # With listenLocal the operator execs `sh -c 'curl ... || wget ...'` for
-    # the startup, readiness and liveness probes. A -distroless image has no
-    # shell, so Prometheus would never get Ready.
+    # The probes need a shell.
     spec = find(docs(), "Prometheus", PROM)["spec"]
     if spec.get("listenLocal"):
         assert "distroless" not in spec["image"], f"listenLocal needs a shell in {spec['image']}"
@@ -114,8 +105,6 @@ def check_exporters():
 
 
 def check_guard_images():
-    # The Prometheus and Alertmanager sidecars are spelled out in values.yaml,
-    # node-exporter's comes from its subchart; all three run one kube-rbac-proxy.
     images = {
         "prometheus": container(find(docs(), "Prometheus", PROM)["spec"], "kube-rbac-proxy")["image"],
         "alertmanager": container(find(docs(), "Alertmanager", AM)["spec"], "kube-rbac-proxy")["image"],
@@ -151,7 +140,6 @@ def check_service_monitors():
 
 
 def check_probe_ports():
-    # kubelet resolves a named probe port against the probed container's own ports.
     pods = [(f"{d['kind']}/{d['metadata']['name']}", d["spec"]["template"]["spec"])
             for d in docs() if d["kind"] in ("Deployment", "DaemonSet")]
     pods += [(f"{d['kind']}/{d['metadata']['name']}", d["spec"])
@@ -188,11 +176,10 @@ def allows(rules, resource, name, verb):
 
 def check_rbac():
     rules = find(docs(), "ClusterRole", PROM)["rules"]
-    # kube-rbac-proxy asks get for a GET and create for a POST.
     assert allows(rules, "prometheuses/api", PROM, "get"), f"cannot scrape itself: {rules}"
     assert allows(rules, "alertmanagers/api", AM, "get"), f"cannot scrape Alertmanager: {rules}"
     assert allows(rules, "alertmanagers/api", AM, "create"), f"cannot send alerts: {rules}"
-    # A POST through its own guard reaches /-/reload and /-/quit.
+    # It would allow POST /-/reload and /-/quit.
     assert not allows(rules, "prometheuses/api", PROM, "create"), f"may POST to itself: {rules}"
     flat = [r for rule in rules for r in rule.get("resources", [])]
     assert f"services/{NE}" in flat, flat
@@ -238,7 +225,6 @@ def check_validate_overrides():
 
 
 def check_validate_service_accounts():
-    # The auth-delegator binding names the default ServiceAccounts.
     def key(component):
         return f"kube-prometheus-stack.{component}.serviceAccount"
 
@@ -247,8 +233,6 @@ def check_validate_service_accounts():
 
     fail = [(c, ["--set", f"{key(c)}.name=foo"]) for c in ("prometheus", "alertmanager")]
     ok = [(c, ["--set", f"{key(c)}.name={default(c)}"]) for c in ("prometheus", "alertmanager")]
-    # create=false falls back to "default". The subchart already refuses it for
-    # Prometheus (its control-plane ServiceMonitors need the token Secret).
     fail.append(("alertmanager", ["--set", f"{key('alertmanager')}.create=false"]))
     ok.append(("alertmanager", ["--set", f"{key('alertmanager')}.create=false",
                                 "--set", f"{key('alertmanager')}.name={default('alertmanager')}"]))
